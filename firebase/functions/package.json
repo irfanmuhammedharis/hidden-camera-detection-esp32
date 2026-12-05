@@ -1,0 +1,13 @@
+{
+  "name": "hidden-camera-detector-functions",
+  "description": "Push notifications for ESP32 hidden camera detector events",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.0",
+    "firebase-functions": "^7.4.0"
+  }
+}

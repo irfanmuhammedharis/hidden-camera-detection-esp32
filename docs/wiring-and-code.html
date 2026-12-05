@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hidden Camera Detector – Wiring &amp; Code Guide</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#ffffff; --ink:#1b2430; --muted:#5b6675; --line:#d9dee5;
+  --accent:#0b6bcb; --accent-soft:#e4f0fc; --code:#eef1f5;
+  --w-3v3:#d62d20; --w-gnd:#3b4452; --w-sda:#1f77d4; --w-scl:#d98a00;
+  --w-ir1:#0a9a6a; --w-ir2:#7a4fd6; --w-ir3:#d2559a; --w-ir4:#0f9fb5;
+  --board:#e9eef4; --board-line:#8693a3; --warn:#fff4d6; --warn-line:#e0b341;
+  --ok:#e3f5ea; --ok-line:#58b27a;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10151c; --card:#171e27; --ink:#e6ebf2; --muted:#9aa6b5; --line:#2b3544;
+    --accent:#5aa9ff; --accent-soft:#16283d; --code:#1f2733;
+    --w-3v3:#ff6a5c; --w-gnd:#a7b2c2; --w-sda:#5aa9ff; --w-scl:#ffb23d;
+    --w-ir1:#3fd6a0; --w-ir2:#a98bff; --w-ir3:#ff7fbf; --w-ir4:#4fd3e8;
+    --board:#1d2632; --board-line:#4b5a6d; --warn:#3a3016; --warn-line:#a98421;
+    --ok:#173326; --ok-line:#3f8f62;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10151c; --card:#171e27; --ink:#e6ebf2; --muted:#9aa6b5; --line:#2b3544;
+  --accent:#5aa9ff; --accent-soft:#16283d; --code:#1f2733;
+  --w-3v3:#ff6a5c; --w-gnd:#a7b2c2; --w-sda:#5aa9ff; --w-scl:#ffb23d;
+  --w-ir1:#3fd6a0; --w-ir2:#a98bff; --w-ir3:#ff7fbf; --w-ir4:#4fd3e8;
+  --board:#1d2632; --board-line:#4b5a6d; --warn:#3a3016; --warn-line:#a98421;
+  --ok:#173326; --ok-line:#3f8f62;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px 64px}
+header{padding:40px 0 16px}
+header h1{margin:0 0 8px;font-size:clamp(1.6rem,4vw,2.3rem);line-height:1.2}
+header p{margin:0;color:var(--muted);max-width:70ch}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin:0 -16px 24px;padding:8px 16px;display:flex;gap:6px;overflow-x:auto}
+nav a{white-space:nowrap;color:var(--muted);text-decoration:none;padding:6px 12px;border-radius:999px;font-size:.9rem}
+nav a:hover{background:var(--accent-soft);color:var(--accent)}
+section{margin:0 0 40px;scroll-margin-top:60px}
+h2{font-size:1.5rem;margin:0 0 12px;line-height:1.25}
+h3{font-size:1.1rem;margin:24px 0 8px}
+p{margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:0 0 16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.grid .card{margin:0}
+.grid h3{margin-top:0}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em}
+code{background:var(--code);padding:1px 6px;border-radius:5px}
+pre{background:var(--code);padding:14px 16px;border-radius:10px;overflow-x:auto;line-height:1.5;margin:0 0 12px}
+pre code{background:none;padding:0}
+table{width:100%;border-collapse:collapse;font-size:.92rem;margin:0 0 12px}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card);margin:0 0 16px}
+.tbl table{margin:0;min-width:520px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--accent-soft);font-weight:600}
+tr:last-child td{border-bottom:none}
+.note{border-left:4px solid var(--warn-line);background:var(--warn);padding:12px 16px;border-radius:0 8px 8px 0;margin:0 0 16px}
+.good{border-left:4px solid var(--ok-line);background:var(--ok);padding:12px 16px;border-radius:0 8px 8px 0;margin:0 0 16px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.88rem;color:var(--muted);margin:8px 0 0}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;overflow-x:auto}
+.diagram svg{display:block;min-width:760px;width:100%;height:auto}
+.toggle{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:.92rem}
+.toggle input{width:18px;height:18px;accent-color:var(--accent)}
+svg text{font-family:system-ui,sans-serif;fill:var(--ink)}
+svg .muted{fill:var(--muted)}
+svg .wire{fill:none;stroke-width:2.5;stroke-linejoin:round}
+svg .box{fill:var(--board);stroke:var(--board-line);stroke-width:1.5}
+svg .pin{font-size:12px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:0 0 12px}
+.step{flex:1 1 130px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.88rem}
+.step b{display:block;color:var(--accent);margin-bottom:2px;font-size:.82rem;letter-spacing:.02em}
+.arrow{align-self:center;color:var(--muted)}
+.bands{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-radius:8px;overflow:hidden;text-align:center;font-size:.85rem;margin:0 0 12px}
+.bands div{padding:8px 4px;color:#111}
+.b1{background:#bfe8cf}.b2{background:#f6e7a3}.b3{background:#f7c28b}.b4{background:#f19a8f}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:560px){.arrow{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>ESP32 Hidden Camera Detector<br><span style="color:var(--muted);font-weight:500;font-size:.6em">Wiring and code explained</span></h1>
+  <p>A walkthrough of how the sensors connect to the ESP32 and how the firmware turns raw readings into a suspicion score. It describes the project as currently configured in <code>platformio.ini</code>.</p>
+</header>
+
+<nav>
+  <a href="#overview">Overview</a>
+  <a href="#wiring">Wiring</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#algorithms">Algorithms</a>
+  <a href="#fusion">Fusion &amp; events</a>
+  <a href="#files">Code map</a>
+  <a href="#config">Configuration</a>
+  <a href="#bringup">Bring-up</a>
+  <a href="#limits">Limits</a>
+</nav>
+
+<!-- ======================================================= -->
+<section id="overview">
+  <h2>1. What it does</h2>
+  <p>The device collects <b>evidence for a manual inspection</b>. It does not identify cameras. It watches three independent sources and reports each as a 0&ndash;100 heuristic score (not a probability):</p>
+  <div class="grid">
+    <div class="card"><h3>Infrared</h3><p>Reflective IR modules, swept 1&ndash;3&nbsp;cm from a suspect spot. A camera lens can bounce IR back as a short, repeatable peak.</p></div>
+    <div class="card"><h3>Thermal</h3><p>MLX90614 contactless thermometer finds a spot that is warmer than its surroundings. <i>Currently paused in the build flags.</i></p></div>
+    <div class="card"><h3>Wi-Fi</h3><p>The ESP32 radio listens passively (no transmitting) and looks for a device with steady, upload-heavy, video-like traffic.</p></div>
+  </div>
+  <p>Results show on the 128&times;64 OLED and the serial console, and sync to Firebase Realtime Database for a phone app.</p>
+  <div class="note"><b>Current build configuration</b> (from <code>platformio.ini</code>): 4 analog IR modules (<code>IR_SENSOR_COUNT=4</code>), emitters always on (<code>IR_MODE_ACTIVE_CONSTANT</code>), SSD1306 OLED, MLX90614 disabled (<code>MLX_ENABLED=0</code>) but pre-wired to share the OLED bus (<code>MLX_SHARE_OLED_BUS=1</code>).</div>
+</section>
+
+<!-- ======================================================= -->
+<section id="wiring">
+  <h2>2. Wiring</h2>
+  <p>Every module runs from <b>3V3</b>, never 5&nbsp;V. The ESP32 is not 5&nbsp;V tolerant, and a 5&nbsp;V IR module would also push its outputs above 3.3&nbsp;V.</p>
+
+  <label class="toggle"><input type="checkbox" id="mlxToggle"> Show MLX90614 (GY-906) &mdash; paused in this build, shares the OLED bus</label>
+
+  <div class="diagram">
+  <svg viewBox="0 0 940 590" role="img" aria-label="Wiring diagram: OLED on GPIO21/22, four IR module analog outputs on GPIO34, 35, 32, 33, optional MLX90614 sharing the OLED I2C bus">
+    <!-- ESP32 -->
+    <rect class="box" x="330" y="60" width="240" height="440" rx="10"/>
+    <text x="450" y="90" text-anchor="middle" font-size="16" font-weight="700">ESP32 DevKit V1</text>
+    <text x="450" y="110" text-anchor="middle" font-size="12" class="muted">esp32dev &middot; 3.3 V logic</text>
+    <text x="450" y="300" text-anchor="middle" font-size="12" class="muted">GPIO0  BOOT button (on-board)</text>
+    <text x="450" y="318" text-anchor="middle" font-size="12" class="muted">GPIO2  blue status LED (on-board)</text>
+    <text x="450" y="336" text-anchor="middle" font-size="12" class="muted">Wi-Fi radio: passive sniff</text>
+
+    <!-- ESP left pins -->
+    <g class="pin">
+      <text x="338" y="154">GPIO21 &middot; SDA</text>
+      <text x="338" y="194">GPIO22 &middot; SCL</text>
+      <text x="338" y="374">3V3</text>
+      <text x="338" y="414">GND</text>
+    </g>
+    <!-- ESP right pins -->
+    <g class="pin" text-anchor="end">
+      <text x="562" y="134">GPIO34 &middot; ADC1</text>
+      <text x="562" y="174">GPIO35 &middot; ADC1</text>
+      <text x="562" y="214">GPIO32 &middot; ADC1</text>
+      <text x="562" y="254">GPIO33 &middot; ADC1</text>
+      <text x="562" y="454">3V3</text>
+      <text x="562" y="494">GND</text>
+    </g>
+
+    <!-- OLED -->
+    <rect class="box" x="40" y="110" width="170" height="320" rx="8"/>
+    <text x="125" y="140" text-anchor="middle" font-size="14" font-weight="700">OLED 0.96&quot;</text>
+    <text x="125" y="158" text-anchor="middle" font-size="12" class="muted">SSD1306 &middot; I2C 0x3C</text>
+    <g class="pin" text-anchor="start">
+      <text x="48" y="154">SDA</text>
+      <text x="48" y="194">SCL</text>
+      <text x="48" y="374">VCC</text>
+      <text x="48" y="414">GND</text>
+    </g>
+
+    <!-- OLED wires -->
+    <path class="wire" stroke="var(--w-sda)" d="M210 150 H330"/>
+    <path class="wire" stroke="var(--w-scl)" d="M210 190 H330"/>
+    <path class="wire" stroke="var(--w-3v3)" d="M210 370 H330"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M210 410 H330"/>
+
+    <!-- MLX (optional) -->
+    <g id="mlxGroup" style="display:none">
+      <rect class="box" x="40" y="455" width="170" height="120" rx="8" stroke-dasharray="6 4"/>
+      <text x="125" y="478" text-anchor="middle" font-size="14" font-weight="700">GY-906 MLX90614</text>
+      <text x="125" y="495" text-anchor="middle" font-size="12" class="muted">I2C 0x5A &middot; paused</text>
+      <g class="pin">
+        <text x="48" y="517">SDA</text><text x="48" y="535">SCL</text>
+        <text x="130" y="517">VIN</text><text x="130" y="535">GND</text>
+      </g>
+      <!-- branch wires leave from junctions on the OLED bus -->
+      <path class="wire" stroke="var(--w-sda)" stroke-dasharray="6 4" d="M260 150 V513 H210"/>
+      <path class="wire" stroke="var(--w-scl)" stroke-dasharray="6 4" d="M280 190 V531 H210"/>
+      <path class="wire" stroke="var(--w-3v3)" stroke-dasharray="6 4" d="M240 370 V549 H210"/>
+      <path class="wire" stroke="var(--w-gnd)" stroke-dasharray="6 4" d="M300 410 V567 H210"/>
+      <circle cx="260" cy="150" r="4" fill="var(--w-sda)"/>
+      <circle cx="280" cy="190" r="4" fill="var(--w-scl)"/>
+      <circle cx="240" cy="370" r="4" fill="var(--w-3v3)"/>
+      <circle cx="300" cy="410" r="4" fill="var(--w-gnd)"/>
+    </g>
+
+    <!-- IR modules -->
+    <g>
+      <rect class="box" x="700" y="95" width="150" height="62" rx="8"/>
+      <text x="710" y="115" font-size="13" font-weight="700">IR module 1</text>
+      <text x="710" y="132" class="pin">AO</text>
+      <text x="780" y="115" class="pin muted">VCC</text><text x="780" y="148" class="pin muted">GND</text>
+
+      <rect class="box" x="700" y="165" width="150" height="62" rx="8"/>
+      <text x="710" y="185" font-size="13" font-weight="700">IR module 2</text>
+      <text x="710" y="202" class="pin">AO</text>
+      <text x="780" y="185" class="pin muted">VCC</text><text x="780" y="218" class="pin muted">GND</text>
+
+      <rect class="box" x="700" y="235" width="150" height="62" rx="8"/>
+      <text x="710" y="255" font-size="13" font-weight="700">IR module 3</text>
+      <text x="710" y="272" class="pin">AO</text>
+      <text x="780" y="255" class="pin muted">VCC</text><text x="780" y="288" class="pin muted">GND</text>
+
+      <rect class="box" x="700" y="305" width="150" height="62" rx="8"/>
+      <text x="710" y="325" font-size="13" font-weight="700">IR module 4</text>
+      <text x="710" y="342" class="pin">AO</text>
+      <text x="780" y="325" class="pin muted">VCC</text><text x="780" y="358" class="pin muted">GND</text>
+    </g>
+    <text x="775" y="84" text-anchor="middle" font-size="12" class="muted">TCRT5000 / FC-51 style, AO used</text>
+
+    <!-- AO wires -->
+    <path class="wire" stroke="var(--w-ir1)" d="M570 130 H610 V127 H700"/>
+    <path class="wire" stroke="var(--w-ir2)" d="M570 170 H610 V197 H700"/>
+    <path class="wire" stroke="var(--w-ir3)" d="M570 210 H650 V267 H700"/>
+    <path class="wire" stroke="var(--w-ir4)" d="M570 250 H630 V337 H700"/>
+
+    <!-- power rails on right -->
+    <path class="wire" stroke="var(--w-3v3)" d="M570 450 H890 V108"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M570 490 H915 V151"/>
+    <!-- module VCC/GND stubs -->
+    <g class="wire">
+      <path stroke="var(--w-3v3)" d="M850 108 H890"/><path stroke="var(--w-3v3)" d="M850 178 H890"/>
+      <path stroke="var(--w-3v3)" d="M850 248 H890"/><path stroke="var(--w-3v3)" d="M850 318 H890"/>
+      <path stroke="var(--w-gnd)" d="M850 151 H915"/><path stroke="var(--w-gnd)" d="M850 221 H915"/>
+      <path stroke="var(--w-gnd)" d="M850 291 H915"/><path stroke="var(--w-gnd)" d="M850 361 H915"/>
+    </g>
+    <g>
+      <circle cx="890" cy="178" r="3.5" fill="var(--w-3v3)"/><circle cx="890" cy="248" r="3.5" fill="var(--w-3v3)"/><circle cx="890" cy="318" r="3.5" fill="var(--w-3v3)"/>
+      <circle cx="915" cy="221" r="3.5" fill="var(--w-gnd)"/><circle cx="915" cy="291" r="3.5" fill="var(--w-gnd)"/><circle cx="915" cy="361" r="3.5" fill="var(--w-gnd)"/>
+    </g>
+    <text x="890" y="95" text-anchor="middle" class="pin" font-size="11">3V3</text>
+    <text x="915" y="140" text-anchor="middle" class="pin" font-size="11">GND</text>
+    <text x="700" y="440" font-size="12" class="muted">Use a breadboard 3V3 / GND rail:</text>
+    <text x="700" y="456" font-size="12" class="muted">the DevKit has one 3V3 pin shared by all.</text>
+  </svg>
+  </div>
+  <div class="legend">
+    <span><span class="dot" style="background:var(--w-3v3)"></span>3V3</span>
+    <span><span class="dot" style="background:var(--w-gnd)"></span>GND</span>
+    <span><span class="dot" style="background:var(--w-sda)"></span>I2C SDA</span>
+    <span><span class="dot" style="background:var(--w-scl)"></span>I2C SCL</span>
+    <span><span class="dot" style="background:var(--w-ir1)"></span>IR analog outputs (AO)</span>
+  </div>
+
+  <h3>Pin table (as built)</h3>
+  <div class="tbl"><table>
+    <tr><th>Module pin</th><th>ESP32 pin</th><th>Why this pin</th></tr>
+    <tr><td>OLED SDA / SCL</td><td>GPIO21 / GPIO22</td><td>Default hardware I2C. Bus runs at 100&nbsp;kHz in this build because the MLX shares it.</td></tr>
+    <tr><td>OLED VCC / GND</td><td>3V3 / GND</td><td>Board has its own pull-ups (4.7&ndash;10&nbsp;k&Omega;).</td></tr>
+    <tr><td>IR 1 AO</td><td>GPIO34</td><td>ADC1 channel, input-only.</td></tr>
+    <tr><td>IR 2 AO</td><td>GPIO35</td><td>ADC1, input-only. Reused as analog because DO is not read when there are several modules.</td></tr>
+    <tr><td>IR 3 AO</td><td>GPIO32</td><td>ADC1.</td></tr>
+    <tr><td>IR 4 AO</td><td>GPIO33</td><td>ADC1.</td></tr>
+    <tr><td>IR VCC / GND (all 4)</td><td>3V3 / GND rail</td><td>3V3 keeps the module outputs within ESP32 limits.</td></tr>
+    <tr><td>GY-906 SDA / SCL <i>(optional)</i></td><td>GPIO21 / GPIO22</td><td>Same wires as the OLED. Needs <code>MLX_ENABLED=1</code>.</td></tr>
+    <tr><td>BOOT button</td><td>GPIO0 (on-board)</td><td>Short press = next OLED screen; hold 1.5&nbsp;s = recalibrate. Do not hold at reset.</td></tr>
+    <tr><td>Status LED</td><td>GPIO2 (on-board)</td><td>Shows the highest band: brief heartbeat (low), 1&nbsp;Hz (weak), 4&nbsp;Hz (suspicious), solid (strong).</td></tr>
+  </table></div>
+
+  <h3>Why these particular pins</h3>
+  <div class="grid">
+    <div class="card"><b>ADC1 only for analog</b><p>ADC2 cannot be read while Wi-Fi is on, and this firmware uses Wi-Fi constantly. So all IR analog inputs are on ADC1 (GPIO32&ndash;35).</p></div>
+    <div class="card"><b>Pins avoided</b><p>GPIO6&ndash;11 (flash), GPIO12/15/5 (boot straps) and GPIO36/39 (ESP32 ADC erratum 3.11).</p></div>
+    <div class="card"><b>Shared I2C bus</b><p>The MLX90614 is an SMBus part limited to 100&nbsp;kHz. Sharing a bus slows OLED redraws about 4&times; and a stuck device can stall the other. Separate buses (<code>MLX_SHARE_OLED_BUS=0</code>) use GPIO18/19 for the MLX instead.</p></div>
+  </div>
+
+  <div class="note"><b>Optional upgrades, not wired in this build.</b> <code>IR_MODE_ACTIVE_MODULATED</code> adds one emitter-switch GPIO per module (27, 26, 25, 13) so the firmware can pulse each IR LED and subtract ambient light. A buzzer can go on <code>PIN_BUZZER</code> via an NPN transistor. Both are described in <code>docs/hardware.md</code>.</div>
+</section>
+
+<!-- ======================================================= -->
+<section id="architecture">
+  <h2>3. How the firmware is organised</h2>
+  <p><code>main.cpp</code> is only 14 lines: it creates a <code>SystemManager</code> and forwards <code>setup()</code> and <code>loop()</code> to it. Everything else lives in <code>SystemManager.cpp</code>, which starts four FreeRTOS tasks.</p>
+  <div class="tbl"><table>
+    <tr><th>Task</th><th>Core</th><th>Prio</th><th>Job</th></tr>
+    <tr><td><code>sensors</code></td><td>1</td><td>3</td><td>Samples IR at 50&nbsp;Hz (and thermal at 4&nbsp;Hz when enabled). Never pauses.</td></tr>
+    <tr><td><code>wifi</code></td><td>0</td><td>2</td><td>Drains the frame queue, builds 1&nbsp;s bins in <code>TrafficAnalyzer</code>, plans channel hopping.</td></tr>
+    <tr><td><code>ui</code></td><td>1</td><td>1</td><td>OLED (max 5 redraws/s, only when content changes), button, LED, buzzer.</td></tr>
+    <tr><td>Arduino <code>loop</code></td><td>1</td><td>1</td><td>Control state machine, <code>DetectionEngine</code>, Firebase upload (TLS), serial console. Stack enlarged to 16&nbsp;KB for TLS.</td></tr>
+  </table></div>
+  <p>Data moves between tasks as small snapshot structs (<code>IrStatus</code>, <code>ThermalStatus</code>, <code>WifiSummary</code> in <code>SensorTypes.h</code>) guarded by a mutex. The Wi-Fi driver callback only copies a 24-byte header into a 256-deep queue; if the queue fills, frames are dropped and counted rather than blocking. A 30&nbsp;s task watchdog reboots the board if any task hangs.</p>
+
+  <h3>Why a state machine? One radio.</h3>
+  <p>The ESP32 has a single 2.4&nbsp;GHz radio. It cannot sniff other devices and stay connected to your router at the same time, and its own uploads would pollute the traffic statistics. So the loop task alternates:</p>
+  <div class="flow">
+    <div class="step"><b>INITIALIZE</b>Calibrate sensors, boot OLED.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>SENSOR_SCAN</b>15&nbsp;s, passive AP scan.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>WIFI_OBSERVATION</b>Survey channels 1&ndash;11 twice, then 2&ndash;3 busiest channels for 20&nbsp;s each.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>LOCAL_ANALYSIS</b>Build summary, run engine, queue events.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>CONNECT_CLOUD</b>Join Wi-Fi, sync time (NTP). Skipped when offline.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>UPLOAD_RESULTS</b>Status, readings, up to 8 events.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>RESUME_SCAN</b>Disconnect, loop again.</div>
+  </div>
+  <p>IR and thermal sampling run through all of these states. If there is no <code>secrets.h</code> or no network, the cloud steps are skipped and the device still works standalone. Events are stored in a 24-slot queue in flash (NVS) so they survive reboot, and uploads back off from 5&nbsp;s up to 10&nbsp;min on failure.</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="algorithms">
+  <h2>4. The detection algorithms</h2>
+  <p>The analyzers (<code>IrAnalyzer</code>, <code>ThermalAnalyzer</code>, <code>TrafficAnalyzer</code>, <code>DetectionEngine</code>) have no Arduino dependencies, so they compile and run in host unit tests (<code>pio test -e native</code>).</p>
+
+  <h3>4.1 Infrared: look for short, repeatable reflection peaks</h3>
+  <p><code>IRDetector</code> reads each module's analog output as a 12-bit value (0&ndash;4095). These modules pull AO <i>down</i> when more light is reflected, so the code flips it (<code>4095 &minus; raw</code>) and <i>bigger always means more reflection</i>. Each module has its own <code>IrAnalyzer</code>:</p>
+  <ol>
+    <li><b>Median filter</b> over 5 samples removes single-sample glitches.</li>
+    <li><b>Calibration</b>: the first 100 samples (2&nbsp;s) give a <code>baseline</code> (mean) and <code>noise</code> (std-dev, floored at 6 counts, the ESP32 ADC noise floor). Hold the sensor still and pointing at a neutral surface during this.</li>
+    <li><b>Z-score</b>: <code>z = (signal &minus; baseline) / noise</code>. Anything above <b>4&sigma;</b> is a candidate.</li>
+    <li><b>Peak validation</b>: the signal must stay above threshold for at least <b>3 samples (60&nbsp;ms)</b> to count, and must end within <b>1.5&nbsp;s</b>. A longer plateau is a flat shiny surface (mirror, glossy panel), not a lens glint, and is marked <i>broad</i>.</li>
+    <li><b>Saturation</b> (within 1% of either ADC rail) invalidates the sample; a saturated sensor caps the score at 24 for 2&nbsp;s.</li>
+    <li><b>Drift tracking</b>: the baseline slowly follows the signal (~10&nbsp;s time constant), but only when well below threshold, so a real peak is never absorbed.</li>
+  </ol>
+  <p><b>Score</b>, using peaks seen in the last 15&nbsp;s:</p>
+  <div class="tbl"><table>
+    <tr><th>Peaks in 15 s</th><th>Score</th><th>Meaning</th></tr>
+    <tr><td>0</td><td>0&ndash;24</td><td>Scaled by how close the live signal is to threshold.</td></tr>
+    <tr><td>1</td><td>25&ndash;49</td><td>One glint &mdash; could be anything.</td></tr>
+    <tr><td>2 or more</td><td>50&ndash;100</td><td>Repeatable while sweeping: this is what a lens looks like. 3+ peaks adds up to 20 more points.</td></tr>
+    <tr><td>Broad reflection seen</td><td>capped at 49</td><td>Mirror / glossy surface.</td></tr>
+  </table></div>
+  <p>With four modules, each keeps its own baseline and peak history; the one with the strongest evidence sets the IR score and is reported as <code>module N</code>. Mount them side by side, 1&ndash;2&nbsp;cm apart, to cover a strip four times wider per sweep.</p>
+
+  <h3>4.2 Thermal: look for a hot spot (currently disabled)</h3>
+  <p>With <code>MLX_ENABLED=1</code>, <code>Mlx90614.cpp</code> reads ambient and object temperature over SMBus and checks the PEC (CRC) byte on every read. <code>ThermalAnalyzer</code> then:</p>
+  <ol>
+    <li>Rejects readings outside the sensor range or with a bad PEC, and drops a single sample more than 8&nbsp;&deg;C from the recent median (three in a row is accepted as a real change).</li>
+    <li>Calibrates a reference <code>delta = object &minus; ambient</code> from 20 samples (5&nbsp;s).</li>
+    <li>Flags an anomaly when the delta rises <b>1.5&nbsp;&deg;C</b> above reference for 3 consecutive samples (750&nbsp;ms), and counts repeats within 30&nbsp;s.</li>
+    <li>Marks quality as poor if the ambient temperature is rising faster than 1&nbsp;&deg;C/min, which usually means a hand is warming the sensor body.</li>
+  </ol>
+  <div class="note">The sensor averages over its whole field of view. A 90&deg; part sees a 2&nbsp;cm camera as a tiny fraction of its view, so it only works within about 2&nbsp;cm. Only the 5&deg; variant can find one from 30&nbsp;cm.</div>
+
+  <h3>4.3 Wi-Fi: look for video-like traffic</h3>
+  <p>The Wi-Fi task puts the radio in promiscuous (listen-only) mode. It never transmits, deauthenticates or injects. For each transmitter MAC it stores 32 one-second bins (up to 48 devices), ignoring retries and null frames, then computes:</p>
+  <div class="tbl"><table>
+    <tr><th>Feature</th><th>Weight</th><th>What a camera tends to look like</th></tr>
+    <tr><td>Volume (bytes/s)</td><td>0.30</td><td>Roughly 120&nbsp;kbit/s to a few Mbit/s, sustained.</td></tr>
+    <tr><td>Continuity</td><td>0.25</td><td>Almost every 1&nbsp;s bin is active (a video stream doesn't pause).</td></tr>
+    <tr><td>Direction</td><td>0.20</td><td>Mostly <i>upstream</i> (device &rarr; AP).</td></tr>
+    <tr><td>Frame size</td><td>0.10</td><td>Many near-MTU frames carrying media payload.</td></tr>
+    <tr><td>Burst periodicity</td><td>0.10</td><td>Regular bursts (frame/GOP cadence).</td></tr>
+    <tr><td>Stability</td><td>0.05</td><td>Low variation between bins.</td></tr>
+  </table></div>
+  <p>The weighted result is then <b>gated and capped</b>: below the minimum video bitrate it's not scored; above ~12&nbsp;Mbit/s it is penalised (bulk download); under 8&nbsp;s of observation the score is capped at 24; non-continuous traffic or a router without a camera-like SSID caps at 49; and nothing exceeds 74 until the same device has been seen in at least two sessions. Camera-vendor OUIs (the first three bytes of the MAC) and SSIDs add a small supporting hint, never proof. Serial logs show a salted hash instead of the real MAC unless <code>kFeatureLogFullMac</code> is set.</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="fusion">
+  <h2>5. Fusion, bands and events</h2>
+  <p><code>DetectionEngine::evaluate()</code> combines the three analyzers, but keeps two kinds of evidence separate:</p>
+  <pre><code>pIr  = 0.85 * ir.score      / 100
+pTh  = 0.60 * thermal.score / 100
+physicalScore = 1 - (1 - pIr) * (1 - pTh)     // "noisy-OR"
+wirelessScore = wifi.topScore                  // best suspect
+
+combinedScore = associationConfirmed
+              ? noisyOR(physical, wireless)
+              : max(physical, wireless)        // flagged "not associated"</code></pre>
+  <ul>
+    <li><b>Why separate?</b> IR and thermal look at the same spot from the same sensor head, so they can be fused. A Wi-Fi device could be anywhere in radio range; it is only merged with physical evidence if you confirm they are the same object (for example, the Wi-Fi device vanishes when you unplug the warm object).</li>
+    <li><b>Why weights below 1?</b> Heat alone (0.60 weight) can never reach "strong", since routers, chargers and sunlit surfaces are warm too. IR alone needs repeated peaks.</li>
+    <li><b>Data quality</b> is the weakest contributing sensor. <b>Recommendation</b> is chosen in priority order: check failed sensors &rarr; calibrate &rarr; identify Wi-Fi device &rarr; inspect reflection point &rarr; inspect warm object &rarr; repeat observation.</li>
+  </ul>
+  <div class="bands"><div class="b1">0&ndash;24 Low</div><div class="b2">25&ndash;49 Weak</div><div class="b3">50&ndash;74 Suspicious</div><div class="b4">75&ndash;100 Strong anomaly</div></div>
+  <p>These bands are UI labels from the specification, not validated probabilities.</p>
+
+  <h3>Events</h3>
+  <p><code>collectEvents()</code> decides what to upload so the phone isn't spammed. An event (<code>PhysicalAnomaly</code>, <code>WifiActivityAnomaly</code>, <code>CombinedAnomaly</code>) is raised when:</p>
+  <ul>
+    <li>the score reaches <b>50</b> (Suspicious) and the detector is <i>armed</i>;</li>
+    <li>the same event type hasn't fired in the last <b>2&nbsp;min</b> (cooldown), <i>or</i> the band went up (escalation always reports);</li>
+    <li>after firing, the score must drop below <b>40</b> (threshold &minus; 10 hysteresis) to re-arm, which prevents flapping around the threshold.</li>
+  </ul>
+  <p>Wi-Fi events are only evaluated on a <i>fresh</i> summary so one observation is never reported twice.</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="files">
+  <h2>6. Code map</h2>
+  <div class="tbl"><table>
+    <tr><th>File</th><th>Role</th></tr>
+    <tr><td><code>platformio.ini</code></td><td>Pinned toolchain and libraries; environments <code>esp32dev</code> (firmware), <code>hwtest_*</code> (bring-up), <code>native</code> (unit tests). Hardware choices are <code>-D</code> build flags.</td></tr>
+    <tr><td><code>include/AppConfig.h</code></td><td>Every pin and threshold in one place, each with its rationale.</td></tr>
+    <tr><td><code>src/main.cpp</code></td><td>Entry point; delegates to <code>SystemManager</code>.</td></tr>
+    <tr><td><code>src/SystemManager.cpp</code></td><td>Task creation, state machine, watchdog, serial console, wiring everything together.</td></tr>
+    <tr><td><code>src/IRDetector.cpp</code> &rarr; <code>IrAnalyzer.cpp</code></td><td>Hardware reading (ADC, inversion, saturation, optional emitter pulse) &rarr; pure signal analysis.</td></tr>
+    <tr><td><code>src/Mlx90614.cpp</code>, <code>ThermalDetector.cpp</code> &rarr; <code>ThermalAnalyzer.cpp</code></td><td>SMBus driver with PEC check &rarr; sampling task &rarr; pure analysis.</td></tr>
+    <tr><td><code>src/WiFiDetector.cpp</code> &rarr; <code>TrafficAnalyzer.cpp</code></td><td>Promiscuous callback, channel survey/focus plan &rarr; per-device statistics and score. <code>OuiTable.h</code> maps MACs to vendors.</td></tr>
+    <tr><td><code>src/DetectionEngine.cpp</code></td><td>Fusion, bands, recommendations, event rules, device tag hashing.</td></tr>
+    <tr><td><code>src/SensorTypes.cpp</code>, <code>include/SignalFilters.h</code></td><td>Shared structs, flags, median / running-stats helpers.</td></tr>
+    <tr><td><code>src/OLEDManager.cpp</code></td><td>U8g2 screens (startup, dashboard, more via the button, and an alert screen held 8&nbsp;s).</td></tr>
+    <tr><td><code>src/FirebaseManager.cpp</code>, <code>EventQueue.h</code>, <code>RootCA.h</code>, <code>secrets.example.h</code></td><td>Auth, TLS with pinned root CA, offline event queue in NVS, uploads.</td></tr>
+    <tr><td><code>src/hwtest/*.cpp</code></td><td>Five stand-alone programs to verify each device separately.</td></tr>
+    <tr><td><code>test/</code></td><td>Unity tests for IR, thermal, Wi-Fi statistics, and the engine (43 pass on host).</td></tr>
+    <tr><td><code>docs/</code></td><td><code>hardware.md</code>, <code>calibration.md</code>, <code>firebase-schema.md</code>, <code>troubleshooting.md</code>, <code>validation.md</code>.</td></tr>
+  </table></div>
+</section>
+
+<!-- ======================================================= -->
+<section id="config">
+  <h2>7. Configuration knobs</h2>
+  <p>Hardware is selected by build flags in <code>platformio.ini</code>; thresholds live in <code>cfg::</code> in <code>AppConfig.h</code>.</p>
+  <div class="tbl"><table>
+    <tr><th>Flag / constant</th><th>Current</th><th>Effect</th></tr>
+    <tr><td><code>IR_SENSOR_COUNT</code></td><td>4</td><td>1&ndash;4 analog IR modules; pins from <code>PIN_IR_ANALOG*</code>.</td></tr>
+    <tr><td><code>IR_SENSOR_MODE</code></td><td><code>ACTIVE_CONSTANT</code></td><td>Also <code>PASSIVE</code> (emitter off) and <code>ACTIVE_MODULATED</code> (emitter on/off subtraction).</td></tr>
+    <tr><td><code>IR_ANALOG_INVERTED</code></td><td>1</td><td>Set 0 if your module's AO rises with reflection.</td></tr>
+    <tr><td><code>MLX_ENABLED</code></td><td>0</td><td>1 turns the thermal path back on.</td></tr>
+    <tr><td><code>MLX_SHARE_OLED_BUS</code></td><td>1</td><td>0 puts the MLX on its own bus (GPIO18/19).</td></tr>
+    <tr><td><code>OLED_CONTROLLER_SH1106</code></td><td>unset (SSD1306)</td><td>Define it if the image is shifted or noisy.</td></tr>
+    <tr><td><code>kIrThresholdSigma</code></td><td>4.0</td><td>Peak threshold in noise standard deviations.</td></tr>
+    <tr><td><code>kIrMaxPeakMs</code></td><td>1500</td><td>Longer plateaus are treated as flat surfaces.</td></tr>
+    <tr><td><code>kThermalAnomalyC</code></td><td>1.5</td><td>Heat rise over reference to flag.</td></tr>
+    <tr><td><code>kWifiLastChannel</code></td><td>11</td><td>Raise to 13 where regulations allow.</td></tr>
+    <tr><td><code>kEventThreshold</code> / <code>kEventCooldownMs</code></td><td>50 / 120000</td><td>When events fire and how often.</td></tr>
+  </table></div>
+  <p>All thresholds are <b>initial engineering values</b>, not calibrated constants. Tune them with <code>docs/calibration.md</code>.</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="bringup">
+  <h2>8. Bring-up order</h2>
+  <p>Test each device on its own before running the full firmware. Flash one at a time:</p>
+<pre><code>pio test -e native                                      # algorithms, no hardware
+pio run -e hwtest_i2c  -t upload &amp;&amp; pio device monitor   # bus idle HIGH, OLED at 0x3C
+pio run -e hwtest_oled -t upload &amp;&amp; pio device monitor   # sharp text? else try SH1106
+pio run -e hwtest_ir   -t upload &amp;&amp; pio device monitor   # baseline/noise; paper at 1 cm
+pio run -e hwtest_wifi -t upload &amp;&amp; pio device monitor   # APs listed, frames counted
+pio run -t upload      &amp;&amp; pio device monitor            # full firmware</code></pre>
+  <ol>
+    <li><b>I2C:</b> the scan must find <code>0x3C</code> (OLED). With the MLX enabled and sharing the bus, also <code>0x5A</code>.</li>
+    <li><b>IR:</b> note each module's baseline and noise, then bring white paper to 1&nbsp;cm. If the value <i>falls</i> as paper approaches, <code>IR_ANALOG_INVERTED=1</code> is correct.</li>
+    <li><b>Main firmware:</b> keep the sensor still during the first ~2&nbsp;s while it calibrates, then sweep slowly at 1&ndash;3&nbsp;cm over the suspect area.</li>
+  </ol>
+</section>
+
+<!-- ======================================================= -->
+<section id="limits">
+  <h2>9. Honest limits</h2>
+  <div class="good"><b>It can:</b> flag repeatable IR reflection at close range, reject mirrors and saturated readings, rank sustained upstream-heavy 2.4&nbsp;GHz transmitters, and queue/upload events without duplicates.</div>
+  <div class="note"><b>It cannot:</b> find a lens across a room with a TCRT5000 or FC-51; identify a camera from a MAC address; see 5&nbsp;GHz, Ethernet, SD-card-only or idle cameras; read encrypted traffic; or watch every channel while staying online. The strongest wireless output is <i>&ldquo;Sustained wireless activity &mdash; source unverified&rdquo;</i>. Per the README, the firmware compiles and passes its host tests but has <b>not yet been validated on hardware</b>, so treat every score as a lead to check by hand.</div>
+</section>
+
+<footer>Generated from the project sources: <code>platformio.ini</code>, <code>include/AppConfig.h</code>, <code>docs/hardware.md</code>, <code>src/*.cpp</code>.</footer>
+</div>
+
+<script>
+(function(){
+  var t=document.getElementById('mlxToggle'), g=document.getElementById('mlxGroup');
+  if(t&&g) t.addEventListener('change',function(){ g.style.display=t.checked?'':'none'; });
+})();
+</script>
+</body>
+</html>

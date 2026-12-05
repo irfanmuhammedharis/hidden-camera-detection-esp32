@@ -1,0 +1,78 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "deviceRegistry": {
+      "$deviceUid": {
+        ".read": "auth != null && (auth.uid === $deviceUid || data.child('owner').val() === auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('owner').val() === auth.uid) || data.child('owner').val() === auth.uid)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['owner', 'deviceId']) && newData.child('owner').val() === auth.uid)",
+        "owner": { ".validate": "newData.isString()" },
+        "deviceId": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 23" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "users": {
+      "$userId": {
+        "fcmTokens": {
+          ".read": "auth != null && auth.uid === $userId",
+          ".write": "auth != null && auth.uid === $userId",
+          "$token": { ".validate": "newData.isBoolean() || newData.isNumber()" }
+        },
+        "notificationSettings": {
+          ".read": "auth != null && auth.uid === $userId",
+          ".write": "auth != null && auth.uid === $userId",
+          "minClassification": {
+            ".validate": "newData.isString() && newData.val().matches(/^(weak_indication|requires_verification|strong_anomaly_verify_manually)$/)"
+          },
+          "$other": { ".validate": false }
+        },
+        "devices": {
+          "$deviceId": {
+            ".read": "auth != null && auth.uid === $userId",
+
+            "status": {
+              ".write": "auth != null && (auth.uid === $userId || (root.child('deviceRegistry').child(auth.uid).child('owner').val() === $userId && root.child('deviceRegistry').child(auth.uid).child('deviceId').val() === $deviceId))",
+              ".validate": "newData.hasChildren(['online', 'deviceId', 'lastSeen']) && newData.child('deviceId').val() === $deviceId"
+            },
+
+            "readings": {
+              ".write": "auth != null && (auth.uid === $userId || (root.child('deviceRegistry').child(auth.uid).child('owner').val() === $userId && root.child('deviceRegistry').child(auth.uid).child('deviceId').val() === $deviceId))",
+              "latest": { ".validate": "newData.hasChildren(['timestamp', 'ir', 'thermal', 'wifi', 'detection'])" },
+              "$other": { ".validate": false }
+            },
+
+            "detections": {
+              ".indexOn": ["timestamp", "receivedAt"],
+              "$eventId": {
+                ".write": "auth != null && (auth.uid === $userId || (root.child('deviceRegistry').child(auth.uid).child('owner').val() === $userId && root.child('deviceRegistry').child(auth.uid).child('deviceId').val() === $deviceId))",
+                ".validate": "!newData.exists() || (newData.hasChildren(['eventId', 'deviceId', 'eventType', 'classification', 'confidenceBasis', 'receivedAt']) && newData.child('eventId').val() === $eventId && newData.child('deviceId').val() === $deviceId && $eventId.matches(/^evt_[0-9]{8}$/))",
+                "eventType": { ".validate": "newData.val().matches(/^(physical_anomaly|wifi_activity_anomaly|combined_anomaly)$/)" },
+                "classification": { ".validate": "newData.val().matches(/^(low|weak_indication|requires_verification|strong_anomaly_verify_manually)$/)" },
+                "confidenceBasis": { ".validate": "newData.val() === 'heuristic'" },
+                "irScore": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+                "thermalScore": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+                "wifiSuspicionScore": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+                "wifiChannel": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 14" },
+                "deviceTag": { ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{8}$/)" },
+                "receivedAt": { ".validate": "newData.isNumber() && newData.val() <= now" }
+              }
+            },
+
+            "settings": {
+              ".read": "auth != null && (auth.uid === $userId || (root.child('deviceRegistry').child(auth.uid).child('owner').val() === $userId && root.child('deviceRegistry').child(auth.uid).child('deviceId').val() === $deviceId))",
+              ".write": "auth != null && auth.uid === $userId",
+              "irSensitivity": { ".validate": "newData.isNumber() && newData.val() >= 0.25 && newData.val() <= 4" },
+              "thermalAnomalyC": { ".validate": "newData.isNumber() && newData.val() >= 0.5 && newData.val() <= 10" },
+              "associationConfirmed": { ".validate": "newData.isBoolean()" },
+              "buzzerEnabled": { ".validate": "newData.isBoolean()" },
+              "$other": { ".validate": false }
+            }
+          }
+        }
+      }
+    }
+  }
+}
