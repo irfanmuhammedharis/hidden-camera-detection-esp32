@@ -38,7 +38,6 @@ enum class SystemState : uint8_t {
   ResumeScan,
 };
 const char *stateName(SystemState s);
-const char *stateShortName(SystemState s);  // fits the OLED
 
 class SystemManager {
  public:
@@ -91,8 +90,6 @@ class SystemManager {
   DetectionEvent lastAlert_;
   bool alertActive_ = false;
   uint32_t lastAlertMs_ = 0;
-  char startupLines_[4][22] = {};
-  size_t startupCount_ = 0;
   // --------------------------
 
   std::atomic<bool> booting_{true};

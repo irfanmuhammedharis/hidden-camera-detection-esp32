@@ -13,20 +13,198 @@ U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
 #endif
 
 constexpr uint32_t kProbeIntervalMs = 5000;
+constexpr uint32_t kPanelRefreshMs = 2000;  // see refreshPanelSettings()
+constexpr uint32_t kBootBarSec = 10;        // length of the start-up progress bar
+constexpr uint8_t kContrast = 200;
 
-const char *trafficLevel(float bps) {
-  if (bps < 5000.0f) return "LOW";
-  if (bps < 50000.0f) return "MED";
-  return "HIGH";
+const uint8_t *const kBigFont = u8g2_font_helvB12_tr;
+const uint8_t *const kHintFont = u8g2_font_7x13_tr;  // 18 characters per line
+const uint8_t *const kTextFont = u8g2_font_6x10_tr;  // 21 characters per line
+
+bool usable(HealthStatus h) { return h == HealthStatus::Ok || h == HealthStatus::Degraded; }
+
+// A short power dip or electrical noise can reset the panel. It then still
+// answers on I2C, so the probe sees nothing wrong, but it stays dark. Sending
+// the settings again (without "display off", so no flicker) brings it back.
+void refreshPanelSettings() {
+  u8g2.sendF("ca", 0xD5, 0x80);  // clock
+  u8g2.sendF("ca", 0xA8, 0x3F);  // 64 rows
+  u8g2.sendF("ca", 0xD3, 0x00);  // no vertical offset
+  u8g2.sendF("c", 0x40);         // start line 0
+#if !(defined(OLED_CONTROLLER_SH1106) && OLED_CONTROLLER_SH1106)
+  u8g2.sendF("ca", 0x8D, 0x14);  // SSD1306 charge pump on (off after a reset)
+  u8g2.sendF("ca", 0x20, 0x00);  // horizontal addressing
+#endif
+  u8g2.sendF("c", 0xA1);         // orientation
+  u8g2.sendF("c", 0xC8);
+  u8g2.sendF("ca", 0xDA, 0x12);
+  u8g2.sendF("ca", 0x81, kContrast);
+  u8g2.sendF("ca", 0xD9, 0xF1);
+  u8g2.sendF("ca", 0xDB, 0x40);
+  u8g2.sendF("c", 0xA4);  // show memory, not "all pixels on"
+  u8g2.sendF("c", 0xA6);  // not inverted
 }
 
-const char *shortBand(SuspicionBand b) {
-  switch (b) {
-    case SuspicionBand::Weak: return "WEAK";
-    case SuspicionBand::Suspicious: return "SUSP";
-    case SuspicionBand::Strong: return "STRONG";
-    default: return "LOW";
+// ---- Graphics ------------------------------------------------------------------
+
+void text(int x, int y, const char *s) { u8g2.drawStr(x, y, s); }
+
+void centred(int y, const char *s) { text((128 - static_cast<int>(u8g2.getStrWidth(s))) / 2, y, s); }
+
+// A line three pixels thick.
+void thickLine(int x0, int y0, int x1, int y1) {
+  for (int d = -1; d <= 1; ++d) {
+    u8g2.drawLine(x0 + d, y0, x1 + d, y1);
+    u8g2.drawLine(x0, y0 + d, x1, y1 + d);
   }
+}
+
+// The pictures all fit the 36 x 36 area at the top left.
+void tickIcon() {
+  u8g2.drawCircle(18, 18, 17);
+  u8g2.drawCircle(18, 18, 16);
+  thickLine(10, 19, 15, 24);
+  thickLine(15, 24, 26, 12);
+}
+
+void crossIcon() {
+  u8g2.drawCircle(18, 18, 17);
+  u8g2.drawCircle(18, 18, 16);
+  thickLine(11, 11, 25, 25);
+  thickLine(25, 11, 11, 25);
+}
+
+void warningIcon() {
+  u8g2.drawTriangle(18, 1, 0, 35, 37, 35);
+  u8g2.setDrawColor(0);
+  u8g2.drawBox(16, 12, 5, 13);
+  u8g2.drawBox(16, 28, 5, 4);
+  u8g2.setDrawColor(1);
+}
+
+void searchIcon() {  // magnifying glass
+  u8g2.drawCircle(14, 14, 12);
+  u8g2.drawCircle(14, 14, 11);
+  thickLine(23, 23, 33, 33);
+  thickLine(24, 22, 34, 32);
+}
+
+void cameraIcon() {
+  u8g2.drawBox(8, 6, 12, 4);
+  u8g2.drawFrame(1, 10, 34, 22);
+  u8g2.drawCircle(18, 21, 8);
+  u8g2.drawDisc(18, 21, 3);
+}
+
+// Picture on the left, two big words beside it.
+void headline(void (*icon)(), const char *first, const char *second) {
+  icon();
+  u8g2.setFont(kBigFont);
+  text(44, 16, first);
+  text(44, 33, second);
+  u8g2.setFont(kTextFont);
+}
+
+// Level bar, 0-100. mark draws a notch where a value becomes worth checking.
+void bar(int x, int y, int w, int h, uint32_t value, bool mark = false) {
+  if (value > 100) value = 100;
+  u8g2.drawFrame(x, y, w, h);
+  const int fill = static_cast<int>((w - 2) * value / 100);
+  if (fill > 0) u8g2.drawBox(x + 1, y + 1, fill, h - 2);
+  if (mark) {
+    const int mx = x + 1 + (w - 2) * cfg::kBandSuspicious / 100;
+    u8g2.drawVLine(mx, y - 2, 2);
+    u8g2.drawVLine(mx, y + h, 2);
+  }
+}
+
+// ---- Pages ---------------------------------------------------------------------
+
+void drawStartup(const UiSnapshot &s) {
+  headline(cameraIcon, "PLEASE", "WAIT");
+  const uint32_t done = s.uptimeSec >= kBootBarSec ? 100 : s.uptimeSec * 100 / kBootBarSec;
+  bar(0, 40, 128, 9, done);
+  u8g2.setFont(kHintFont);
+  centred(63, "Face a plain wall");
+}
+
+// The home page answers one question: "what should I do now?"
+void drawHome(const UiSnapshot &s) {
+  const DetectionResult &d = s.detection;
+  const bool heatFitted = s.thermal.health != HealthStatus::NotInstalled;
+  const bool setting = s.ir.calibrating || (heatFitted && s.thermal.calibrating);
+  const bool fault = s.ir.health == HealthStatus::Failed || s.thermal.health == HealthStatus::Failed;
+
+  const char *hint;
+  char buf[24];
+  if (setting) {
+    headline(cameraIcon, "PLEASE", "WAIT");
+    hint = "Face a plain wall";
+  } else if (d.physicalBand >= SuspicionBand::Suspicious) {
+    headline(warningIcon, "CHECK", "HERE!");
+    if (s.ir.channelCount > 1 && s.ir.score >= s.thermal.score) {
+      std::snprintf(buf, sizeof(buf), "Near sensor %u", s.ir.channel + 1u);
+      hint = buf;
+    } else {
+      hint = "Look with a torch";
+    }
+  } else if (d.wirelessBand >= SuspicionBand::Suspicious) {
+    headline(warningIcon, "CHECK", "WI-FI");
+    hint = "Check your router";
+  } else if (fault) {
+    headline(crossIcon, "NOT", "WORKING");
+    hint = "Restart device";
+  } else if (!s.ir.calibrated) {
+    headline(crossIcon, "NOT", "READY");
+    hint = "Hold button 2 sec";
+  } else if (d.physicalBand == SuspicionBand::Weak) {
+    headline(searchIcon, "KEEP", "LOOKING");
+    hint = "Move closer";
+  } else {
+    headline(tickIcon, "NOTHING", "FOUND");
+    hint = "Move slowly around";
+  }
+
+  // Live signal bar, only while the sensors can be trusted.
+  if (!setting && usable(s.ir.health) && s.ir.calibrated) {
+    uint8_t level = s.ir.score;
+    if (usable(s.thermal.health) && s.thermal.calibrated && s.thermal.score > level) level = s.thermal.score;
+    text(0, 48, "Signal");
+    bar(40, 41, 88, 8, level, true);
+  }
+  u8g2.setFont(kHintFont);
+  centred(63, hint);
+}
+
+void drawHelp() {
+  u8g2.drawBox(0, 0, 128, 13);
+  u8g2.setDrawColor(0);
+  u8g2.setFont(kHintFont);
+  centred(11, "HOW TO USE");
+  u8g2.setDrawColor(1);
+  u8g2.setFont(kTextFont);
+  text(0, 24, "1. Move slowly");
+  text(0, 34, "2. Point at objects");
+  text(0, 44, "3. Warning? Look");
+  text(0, 53, "   with a torch");
+  text(0, 63, "Hold button: set up");
+}
+
+void drawAlert(const UiSnapshot &s, uint8_t irChannel) {
+  const DetectionEvent &e = s.lastAlert;
+  const bool wifiOnly = e.type == EventType::WifiActivityAnomaly;
+  headline(warningIcon, "CHECK", wifiOnly ? "WI-FI" : "HERE!");
+
+  char buf[24];
+  const char *action = wifiOnly ? "Check your router" : "Look with a torch";
+  if (!wifiOnly && s.ir.channelCount > 1 && e.irScore >= e.thermalScore) {
+    std::snprintf(buf, sizeof(buf), "Near sensor %u", irChannel + 1u);
+    action = buf;
+  }
+  u8g2.setFont(kHintFont);
+  centred(50, action);
+  u8g2.setFont(kTextFont);
+  centred(63, "May not be a camera");
 }
 
 }  // namespace
@@ -46,7 +224,7 @@ bool OLEDManager::probe() {
   const bool ack = wire_->endTransmission() == 0;
   if (ack && !present_) {
     u8g2.begin();  // (re)initialise controller after power-up or re-connection
-    u8g2.setContrast(200);
+    u8g2.setContrast(kContrast);
     initialised_ = true;
     force_ = true;
   }
@@ -57,135 +235,39 @@ bool OLEDManager::probe() {
 }
 
 void OLEDManager::nextScreen() {
-  uint8_t next = static_cast<uint8_t>(screen_) + 1;
-  if (next == static_cast<uint8_t>(Screen::Alert) && !alertShown_) ++next;  // alert only while active
-  if (next >= static_cast<uint8_t>(Screen::Count)) next = static_cast<uint8_t>(Screen::Dashboard);
-  requested_ = static_cast<Screen>(next);
+  requested_ = screen_ == Screen::Dashboard ? Screen::Help : Screen::Dashboard;
 }
 
-void OLEDManager::compose(const UiSnapshot &s, uint32_t nowMs) {
+void OLEDManager::selectScreen(const UiSnapshot &s, uint32_t nowMs) {
+  const Screen before = screen_;
   // New alert: switch to the alert screen for kAlertScreenHoldMs.
   if (s.alertActive && s.lastAlert.seq != lastAlertSeq_) {
     lastAlertSeq_ = s.lastAlert.seq;
-    if (screen_ != Screen::Alert) beforeAlert_ = screen_;
+    alertIrChannel_ = s.ir.channel;  // remember which module saw it
     screen_ = Screen::Alert;
-    alertShown_ = true;
     alertShownMs_ = nowMs;
+    force_ = true;
   }
-  if (alertShown_ && screen_ == Screen::Alert && nowMs - alertShownMs_ > cfg::kAlertScreenHoldMs) {
-    screen_ = beforeAlert_;
-    alertShown_ = false;
-  }
+  if (screen_ == Screen::Alert && nowMs - alertShownMs_ > cfg::kAlertScreenHoldMs) screen_ = Screen::Dashboard;
   if (requested_ != Screen::Count) {
     screen_ = requested_;
     requested_ = Screen::Count;
   }
   if (s.booting) screen_ = Screen::Startup;
   else if (screen_ == Screen::Startup) screen_ = Screen::Dashboard;
-
-  std::memset(lines_, 0, sizeof(lines_));
-  header_ = true;
-  char *L0 = lines_[0], *L1 = lines_[1], *L2 = lines_[2], *L3 = lines_[3], *L4 = lines_[4];
-  const size_t n = sizeof(lines_[0]);
-
-  switch (screen_) {
-    case Screen::Startup:
-      std::snprintf(L0, n, "CAMERA DETECTOR");
-      std::snprintf(L1, n, "Initializing...");
-      for (int i = 0; i < 3; ++i) std::snprintf(lines_[2 + i], n, "%s", s.startupLines[i]);
-      break;
-
-    case Screen::Dashboard: {
-      header_ = false;
-      if (s.ir.health == HealthStatus::Failed || s.ir.health == HealthStatus::NotInstalled)
-        std::snprintf(L0, n, "IR: --");
-      else if (s.ir.calibrating)
-        std::snprintf(L0, n, "IR: CALIBRATING");
-      else if (s.ir.channelCount > 1)
-        std::snprintf(L0, n, "IR%u: %u  z%+.1f", s.ir.channel + 1u, s.ir.score, s.ir.z);
-      else
-        std::snprintf(L0, n, "IR: %u  z%+.1f", s.ir.score, s.ir.z);
-      if (s.thermal.health == HealthStatus::NotInstalled)
-        std::snprintf(L1, n, "TEMP: OFF");
-      else if (s.thermal.health == HealthStatus::Failed)
-        std::snprintf(L1, n, "TEMP: SENSOR FAIL");
-      else if (s.thermal.calibrating)
-        std::snprintf(L1, n, "TEMP: CALIBRATING");
-      else
-        std::snprintf(L1, n, "TEMP: %+.1f C (%u)", s.thermal.relDeltaC, s.thermal.score);
-      std::snprintf(L2, n, "WIFI: %u DEV  %u", s.wifi.devicesSeen, s.wifi.topScore);
-      std::snprintf(L3, n, "STATUS: %s", s.stateName);
-      std::snprintf(L4, n, "PHY:%s WL:%s", shortBand(s.detection.physicalBand), shortBand(s.detection.wirelessBand));
-      break;
-    }
-
-    case Screen::WifiMonitor:
-      std::snprintf(L0, n, "WIFI MONITOR");
-      std::snprintf(L1, n, "CH: %u  DEV: %u", s.wifi.channel, s.wifi.devicesSeen);
-      std::snprintf(L2, n, "TRAFFIC: %s", trafficLevel(s.wifi.totalBytesPerSec));
-      std::snprintf(L3, n, "SUSPECT: %u", s.wifi.suspectCount);
-      if (s.wifi.monitoring)
-        std::snprintf(L4, n, "listening...");
-      else
-        std::snprintf(L4, n, "APs:%u drop:%lu", s.wifi.apCount, static_cast<unsigned long>(s.wifi.framesDropped));
-      break;
-
-    case Screen::Alert: {
-      const DetectionEvent &e = s.lastAlert;
-      std::snprintf(L0, n, "%s", e.band == SuspicionBand::Strong ? "STRONG ANOMALY" : "SUSPICIOUS");
-      if (e.type == EventType::WifiActivityAnomaly)
-        std::snprintf(L1, n, "WIFI ACTIVITY");
-      else if (e.type == EventType::CombinedAnomaly)
-        std::snprintf(L1, n, "IR/HEAT + WIFI");
-      else
-        std::snprintf(L1, n, "%s", e.irScore >= e.thermalScore ? "IR REFLECTION" : "HEAT SOURCE");
-      std::snprintf(L2, n, "CHECK SOURCE");
-      if (e.type == EventType::WifiActivityAnomaly)
-        std::snprintf(L3, n, "ch%u %.0fkB/s", e.channel, e.bytesPerSec / 1000.0f);
-      else
-        std::snprintf(L3, n, "IR %u  T %+.1fC", e.irScore, e.thermalDeltaC);
-      std::snprintf(L4, n, "source unverified");
-      break;
-    }
-
-    case Screen::Cloud: {
-      const CloudStatus &c = s.cloud;
-      std::snprintf(L0, n, "CLOUD: %s", !c.configured ? "DISABLED" : (c.wifiConnected ? "ONLINE" : "OFFLINE"));
-      std::snprintf(L1, n, "SYNC: %s", c.uploadsOk == 0 && c.uploadsFailed == 0 ? "PENDING"
-                                         : (c.lastSyncOk ? "SUCCESS" : "FAILED"));
-      std::snprintf(L2, n, "QUEUE: %u", c.queueDepth);
-      if (c.consecutiveFailures > 0)
-        std::snprintf(L3, n, "RETRY IN %lus", static_cast<unsigned long>(c.retryInSec));
-      else
-        std::snprintf(L3, n, "OK:%lu ERR:%lu", static_cast<unsigned long>(c.uploadsOk),
-                      static_cast<unsigned long>(c.uploadsFailed));
-      std::snprintf(L4, n, "%.21s", c.lastError);
-      break;
-    }
-
-    case Screen::System:
-    default:
-      std::snprintf(L0, n, "SYSTEM");
-      std::snprintf(L1, n, "UP: %lus", static_cast<unsigned long>(s.uptimeSec));
-      std::snprintf(L2, n, "HEAP:%lu/%luk", static_cast<unsigned long>(s.freeHeap / 1024),
-                    static_cast<unsigned long>(s.minFreeHeap / 1024));
-      std::snprintf(L3, n, "IR:%s TH:%s", healthName(s.ir.health), healthName(s.thermal.health));
-      std::snprintf(L4, n, "Q:%s", qualityName(s.detection.quality));
-      break;
-  }
+  if (screen_ != before) force_ = true;
 }
 
-void OLEDManager::draw() {
-  const uint32_t t0 = micros();
+void OLEDManager::draw(const UiSnapshot &s) {
   u8g2.clearBuffer();
-  for (int i = 0; i < 5; ++i) {
-    u8g2.setFont(i == 0 && header_ ? u8g2_font_7x13B_tr : u8g2_font_6x12_tr);
-    u8g2.drawStr(0, 12 + i * 12 + (i > 0 ? 1 : 0), lines_[i]);
+  u8g2.setDrawColor(1);
+  u8g2.setFont(kTextFont);
+  switch (screen_) {
+    case Screen::Startup: drawStartup(s); break;
+    case Screen::Help: drawHelp(); break;
+    case Screen::Alert: drawAlert(s, alertIrChannel_); break;
+    default: drawHome(s); break;
   }
-  if (header_) u8g2.drawHLine(0, 15, 128);
-  u8g2.sendBuffer();
-  lastDrawUs_ = micros() - t0;
-  ++redraws_;
 }
 
 void OLEDManager::render(const UiSnapshot &s, uint32_t nowMs) {
@@ -194,12 +276,27 @@ void OLEDManager::render(const UiSnapshot &s, uint32_t nowMs) {
     lastProbeMs_ = nowMs;
     probe();
   }
-  compose(s, nowMs);
+  selectScreen(s, nowMs);
   if (!present_ || !initialised_) return;
-  if (!force_ && std::memcmp(lines_, drawn_, sizeof(lines_)) == 0) return;  // nothing changed
-  if (!force_ && nowMs - lastDrawMs_ < cfg::kUiRefreshMinMs) return;        // rate limit
-  draw();
-  std::memcpy(drawn_, lines_, sizeof(lines_));
+  const bool refresh = nowMs - lastRefreshMs_ >= kPanelRefreshMs;
+  if (!force_ && !refresh && nowMs - lastDrawMs_ < cfg::kUiRefreshMinMs) return;  // rate limit
   lastDrawMs_ = nowMs;
+
+  const uint32_t t0 = micros();
+  draw(s);
+  // Drawing in RAM is cheap; the I2C transfer is not, so skip unchanged frames
+  // until the next refresh is due.
+  const size_t bytes = static_cast<size_t>(u8g2.getBufferTileWidth()) * u8g2.getBufferTileHeight() * 8;
+  const uint32_t hash = fnv1a32(u8g2.getBufferPtr(), bytes);
+  if (!force_ && !refresh && hash == frameHash_) return;
+  if (refresh) refreshPanelSettings();
+  u8g2.sendBuffer();
+  if (refresh) {
+    u8g2.setPowerSave(0);  // display on, after the picture is back in the panel
+    lastRefreshMs_ = nowMs;
+  }
+  frameHash_ = hash;
+  lastDrawUs_ = micros() - t0;
+  ++redraws_;
   force_ = false;
 }

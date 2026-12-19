@@ -59,34 +59,15 @@ const char *stateName(SystemState s) {
   return "?";
 }
 
-const char *stateShortName(SystemState s) {
-  switch (s) {
-    case SystemState::Initialize: return "INIT";
-    case SystemState::SensorScan: return "SCANNING";
-    case SystemState::WifiObservation: return "WIFI OBS";
-    case SystemState::LocalAnalysis: return "ANALYSIS";
-    case SystemState::ConnectCloud: return "CONNECT";
-    case SystemState::UploadResults: return "UPLOAD";
-    case SystemState::ResumeScan: return "RESUME";
-  }
-  return "?";
-}
-
 // ---- Setup ---------------------------------------------------------------------
 
 void SystemManager::startupLog(const char *fmt, ...) {
-  char line[22];
+  char line[32];
   va_list ap;
   va_start(ap, fmt);
   vsnprintf(line, sizeof(line), fmt, ap);
   va_end(ap);
   Serial.printf("[boot] %s\n", line);
-  Lock l(mutex_);
-  if (startupCount_ == 3) {  // scroll: keep the latest three lines
-    std::memmove(startupLines_[0], startupLines_[1], sizeof(startupLines_[0]) * 2);
-    startupCount_ = 2;
-  }
-  std::snprintf(startupLines_[startupCount_++], sizeof(startupLines_[0]), "%s", line);
 }
 
 void SystemManager::deriveDeviceId() {
@@ -133,7 +114,7 @@ void SystemManager::begin() {
 
   deriveDeviceId();
 
-  // OLED first so later steps are visible. Absent display is not fatal.
+  // OLED first. Absent display is not fatal.
   const uint32_t oledHz = (MLX_ENABLED && MLX_SHARE_OLED_BUS) ? cfg::kMlxI2cHz : cfg::kOledI2cHz;
   startupLog(oled_.begin(Wire, PIN_I2C_OLED_SDA, PIN_I2C_OLED_SCL, oledHz) ? "OLED ok" : "OLED absent");
 
@@ -263,18 +244,12 @@ UiSnapshot SystemManager::uiSnapshot() {
     Lock l(mutex_);
     s.ir = irStatus_;
     s.thermal = thermalStatus_;
-    s.wifi = wifiSummary_;
     s.detection = detection_;
     s.alertActive = alertActive_;
     s.lastAlert = lastAlert_;
-    std::memcpy(s.startupLines, startupLines_, sizeof(startupLines_));
   }
-  s.cloud = cloud_.status();
-  s.stateName = stateShortName(static_cast<SystemState>(state_.load()));
   s.booting = booting_.load();
   s.uptimeSec = (millis() - bootMs_) / 1000;
-  s.freeHeap = ESP.getFreeHeap();
-  s.minFreeHeap = ESP.getMinFreeHeap();
   return s;
 }
 
