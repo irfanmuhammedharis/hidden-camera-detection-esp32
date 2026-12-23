@@ -72,6 +72,8 @@ svg .muted{fill:var(--muted)}
 svg .wire{fill:none;stroke-width:2.5;stroke-linejoin:round}
 svg .box{fill:var(--board);stroke:var(--board-line);stroke-width:1.5}
 svg .pin{font-size:12px}
+svg .sym{fill:var(--ink);stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round}
+svg .symline{fill:none;stroke:var(--ink);stroke-width:2}
 .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:0 0 12px}
 .step{flex:1 1 130px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.88rem}
 .step b{display:block;color:var(--accent);margin-bottom:2px;font-size:.82rem;letter-spacing:.02em}
@@ -108,30 +110,31 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
   <h2>1. What it does</h2>
   <p>The device collects <b>evidence for a manual inspection</b>. It does not identify cameras. It watches three independent sources and reports each as a 0&ndash;100 heuristic score (not a probability):</p>
   <div class="grid">
-    <div class="card"><h3>Infrared</h3><p>Reflective IR modules, swept 1&ndash;3&nbsp;cm from a suspect spot. A camera lens can bounce IR back as a short, repeatable peak.</p></div>
+    <div class="card"><h3>Infrared</h3><p>IR receiver LEDs, swept 1&ndash;3&nbsp;cm from a suspect spot. They respond to a camera&rsquo;s night-vision LEDs, or to IR bounced off a lens if transmitter LEDs are fitted.</p></div>
     <div class="card"><h3>Thermal</h3><p>MLX90614 contactless thermometer finds a spot that is warmer than its surroundings. <i>Currently paused in the build flags.</i></p></div>
     <div class="card"><h3>Wi-Fi</h3><p>The ESP32 radio listens passively (no transmitting) and looks for a device with steady, upload-heavy, video-like traffic.</p></div>
   </div>
   <p>Results show on the 128&times;64 OLED and the serial console, and sync to Firebase Realtime Database for a phone app.</p>
-  <div class="note"><b>Current build configuration</b> (from <code>platformio.ini</code>): 4 analog IR modules (<code>IR_SENSOR_COUNT=4</code>), emitters always on (<code>IR_MODE_ACTIVE_CONSTANT</code>), SSD1306 OLED, MLX90614 disabled (<code>MLX_ENABLED=0</code>) but pre-wired to share the OLED bus (<code>MLX_SHARE_OLED_BUS=1</code>).</div>
+  <div class="note"><b>Current build configuration</b> (from <code>platformio.ini</code>): 4 IR receiver LEDs wired straight to the ADC pins (<code>IR_SENSOR_COUNT=4</code>), SSD1306 OLED, MLX90614 disabled (<code>MLX_ENABLED=0</code>) but pre-wired to share the OLED bus (<code>MLX_SHARE_OLED_BUS=1</code>). The mode flag is still <code>IR_MODE_ACTIVE_CONSTANT</code>; it reads the pins the same way as <code>IR_MODE_PASSIVE</code>.</div>
 </section>
 
 <!-- ======================================================= -->
 <section id="wiring">
   <h2>2. Wiring</h2>
-  <p>Every module runs from <b>3V3</b>, never 5&nbsp;V. The ESP32 is not 5&nbsp;V tolerant, and a 5&nbsp;V IR module would also push its outputs above 3.3&nbsp;V.</p>
+  <p>Everything runs from <b>3V3</b>, never 5&nbsp;V: the ESP32 is not 5&nbsp;V tolerant. There are no IR module boards. Each IR receiver LED connects directly to an ADC pin, with its own pull-up resistor.</p>
 
   <label class="toggle"><input type="checkbox" id="mlxToggle"> Show MLX90614 (GY-906) &mdash; paused in this build, shares the OLED bus</label>
 
   <div class="diagram">
-  <svg viewBox="0 0 940 590" role="img" aria-label="Wiring diagram: OLED on GPIO21/22, four IR module analog outputs on GPIO34, 35, 32, 33, optional MLX90614 sharing the OLED I2C bus">
+  <svg viewBox="0 0 940 590" role="img" aria-label="Wiring diagram: OLED on GPIO21/22, four IR receiver LEDs with pull-up resistors on GPIO34, 35, 32, 33, optional MLX90614 sharing the OLED I2C bus">
+    <defs><marker id="arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" style="fill:var(--ink)"/></marker></defs>
     <!-- ESP32 -->
     <rect class="box" x="330" y="60" width="240" height="440" rx="10"/>
     <text x="450" y="90" text-anchor="middle" font-size="16" font-weight="700">ESP32 DevKit V1</text>
     <text x="450" y="110" text-anchor="middle" font-size="12" class="muted">esp32dev &middot; 3.3 V logic</text>
-    <text x="450" y="300" text-anchor="middle" font-size="12" class="muted">GPIO0  BOOT button (on-board)</text>
-    <text x="450" y="318" text-anchor="middle" font-size="12" class="muted">GPIO2  blue status LED (on-board)</text>
-    <text x="450" y="336" text-anchor="middle" font-size="12" class="muted">Wi-Fi radio: passive sniff</text>
+    <text x="450" y="256" text-anchor="middle" font-size="12" class="muted">GPIO0  BOOT button (on-board)</text>
+    <text x="450" y="272" text-anchor="middle" font-size="12" class="muted">GPIO2  blue status LED (on-board)</text>
+    <text x="450" y="288" text-anchor="middle" font-size="12" class="muted">Wi-Fi radio: passive sniff</text>
 
     <!-- ESP left pins -->
     <g class="pin">
@@ -142,10 +145,10 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
     </g>
     <!-- ESP right pins -->
     <g class="pin" text-anchor="end">
-      <text x="562" y="134">GPIO34 &middot; ADC1</text>
-      <text x="562" y="174">GPIO35 &middot; ADC1</text>
-      <text x="562" y="214">GPIO32 &middot; ADC1</text>
-      <text x="562" y="254">GPIO33 &middot; ADC1</text>
+      <text x="562" y="144">GPIO34 &middot; ADC1</text>
+      <text x="562" y="224">GPIO35 &middot; ADC1</text>
+      <text x="562" y="304">GPIO32 &middot; ADC1</text>
+      <text x="562" y="384">GPIO33 &middot; ADC1</text>
       <text x="562" y="454">3V3</text>
       <text x="562" y="494">GND</text>
     </g>
@@ -153,7 +156,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
     <!-- OLED -->
     <rect class="box" x="40" y="110" width="170" height="320" rx="8"/>
     <text x="125" y="140" text-anchor="middle" font-size="14" font-weight="700">OLED 0.96&quot;</text>
-    <text x="125" y="158" text-anchor="middle" font-size="12" class="muted">SSD1306 &middot; I2C 0x3C</text>
+    <text x="125" y="176" text-anchor="middle" font-size="12" class="muted">SSD1306 &middot; I2C 0x3C</text>
     <g class="pin" text-anchor="start">
       <text x="48" y="154">SDA</text>
       <text x="48" y="194">SCL</text>
@@ -187,54 +190,76 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
       <circle cx="300" cy="410" r="4" fill="var(--w-gnd)"/>
     </g>
 
-    <!-- IR modules -->
-    <g>
-      <rect class="box" x="700" y="95" width="150" height="62" rx="8"/>
-      <text x="710" y="115" font-size="13" font-weight="700">IR module 1</text>
-      <text x="710" y="132" class="pin">AO</text>
-      <text x="780" y="115" class="pin muted">VCC</text><text x="780" y="148" class="pin muted">GND</text>
-
-      <rect class="box" x="700" y="165" width="150" height="62" rx="8"/>
-      <text x="710" y="185" font-size="13" font-weight="700">IR module 2</text>
-      <text x="710" y="202" class="pin">AO</text>
-      <text x="780" y="185" class="pin muted">VCC</text><text x="780" y="218" class="pin muted">GND</text>
-
-      <rect class="box" x="700" y="235" width="150" height="62" rx="8"/>
-      <text x="710" y="255" font-size="13" font-weight="700">IR module 3</text>
-      <text x="710" y="272" class="pin">AO</text>
-      <text x="780" y="255" class="pin muted">VCC</text><text x="780" y="288" class="pin muted">GND</text>
-
-      <rect class="box" x="700" y="305" width="150" height="62" rx="8"/>
-      <text x="710" y="325" font-size="13" font-weight="700">IR module 4</text>
-      <text x="710" y="342" class="pin">AO</text>
-      <text x="780" y="325" class="pin muted">VCC</text><text x="780" y="358" class="pin muted">GND</text>
-    </g>
-    <text x="775" y="84" text-anchor="middle" font-size="12" class="muted">TCRT5000 / FC-51 style, AO used</text>
-
-    <!-- AO wires -->
-    <path class="wire" stroke="var(--w-ir1)" d="M570 130 H610 V127 H700"/>
-    <path class="wire" stroke="var(--w-ir2)" d="M570 170 H610 V197 H700"/>
-    <path class="wire" stroke="var(--w-ir3)" d="M570 210 H650 V267 H700"/>
-    <path class="wire" stroke="var(--w-ir4)" d="M570 250 H630 V337 H700"/>
-
-    <!-- power rails on right -->
-    <path class="wire" stroke="var(--w-3v3)" d="M570 450 H890 V108"/>
-    <path class="wire" stroke="var(--w-gnd)" d="M570 490 H915 V151"/>
-    <!-- module VCC/GND stubs -->
-    <g class="wire">
-      <path stroke="var(--w-3v3)" d="M850 108 H890"/><path stroke="var(--w-3v3)" d="M850 178 H890"/>
-      <path stroke="var(--w-3v3)" d="M850 248 H890"/><path stroke="var(--w-3v3)" d="M850 318 H890"/>
-      <path stroke="var(--w-gnd)" d="M850 151 H915"/><path stroke="var(--w-gnd)" d="M850 221 H915"/>
-      <path stroke="var(--w-gnd)" d="M850 291 H915"/><path stroke="var(--w-gnd)" d="M850 361 H915"/>
-    </g>
-    <g>
-      <circle cx="890" cy="178" r="3.5" fill="var(--w-3v3)"/><circle cx="890" cy="248" r="3.5" fill="var(--w-3v3)"/><circle cx="890" cy="318" r="3.5" fill="var(--w-3v3)"/>
-      <circle cx="915" cy="221" r="3.5" fill="var(--w-gnd)"/><circle cx="915" cy="291" r="3.5" fill="var(--w-gnd)"/><circle cx="915" cy="361" r="3.5" fill="var(--w-gnd)"/>
-    </g>
-    <text x="890" y="95" text-anchor="middle" class="pin" font-size="11">3V3</text>
-    <text x="915" y="140" text-anchor="middle" class="pin" font-size="11">GND</text>
-    <text x="700" y="440" font-size="12" class="muted">Use a breadboard 3V3 / GND rail:</text>
-    <text x="700" y="456" font-size="12" class="muted">the DevKit has one 3V3 pin shared by all.</text>
+    <!-- IR receiver channels: 3V3 -> 100k -> signal node -> photodiode -> GND -->
+    <path class="wire" stroke="var(--w-3v3)" d="M570 450 H800 V110"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M570 490 H880 V140"/>
+    <path class="wire" stroke="var(--w-ir1)" d="M570 140 H725"/>
+    <path class="wire" stroke="var(--w-ir1)" d="M640 140 V110 H670"/>
+    <circle cx="640" cy="140" r="4" fill="var(--w-ir1)"/>
+    <rect class="box" x="670" y="101" width="60" height="18" rx="3"/>
+    <text x="700" y="114" text-anchor="middle" font-size="11">100 k&Omega;</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M730 110 H800"/>
+    <path class="sym" d="M749 129 V151 L725 140 Z"/>
+    <path class="symline" d="M725 129 V151"/>
+    <path class="symline" marker-end="url(#arr)" d="M774 118 L759 131"/>
+    <path class="symline" marker-end="url(#arr)" d="M786 124 L771 137"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M749 140 H880"/>
+    <text x="708" y="158" class="pin" font-size="11">K</text>
+    <text x="754" y="158" class="pin" font-size="11">A</text>
+    <text x="830" y="158" text-anchor="middle" font-size="12" font-weight="700">IR RX 1</text>
+    <path class="wire" stroke="var(--w-ir2)" d="M570 220 H725"/>
+    <path class="wire" stroke="var(--w-ir2)" d="M640 220 V190 H670"/>
+    <circle cx="640" cy="220" r="4" fill="var(--w-ir2)"/>
+    <rect class="box" x="670" y="181" width="60" height="18" rx="3"/>
+    <text x="700" y="194" text-anchor="middle" font-size="11">100 k&Omega;</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M730 190 H800"/>
+    <path class="sym" d="M749 209 V231 L725 220 Z"/>
+    <path class="symline" d="M725 209 V231"/>
+    <path class="symline" marker-end="url(#arr)" d="M774 198 L759 211"/>
+    <path class="symline" marker-end="url(#arr)" d="M786 204 L771 217"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M749 220 H880"/>
+    <text x="708" y="238" class="pin" font-size="11">K</text>
+    <text x="754" y="238" class="pin" font-size="11">A</text>
+    <text x="830" y="238" text-anchor="middle" font-size="12" font-weight="700">IR RX 2</text>
+    <path class="wire" stroke="var(--w-ir3)" d="M570 300 H725"/>
+    <path class="wire" stroke="var(--w-ir3)" d="M640 300 V270 H670"/>
+    <circle cx="640" cy="300" r="4" fill="var(--w-ir3)"/>
+    <rect class="box" x="670" y="261" width="60" height="18" rx="3"/>
+    <text x="700" y="274" text-anchor="middle" font-size="11">100 k&Omega;</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M730 270 H800"/>
+    <path class="sym" d="M749 289 V311 L725 300 Z"/>
+    <path class="symline" d="M725 289 V311"/>
+    <path class="symline" marker-end="url(#arr)" d="M774 278 L759 291"/>
+    <path class="symline" marker-end="url(#arr)" d="M786 284 L771 297"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M749 300 H880"/>
+    <text x="708" y="318" class="pin" font-size="11">K</text>
+    <text x="754" y="318" class="pin" font-size="11">A</text>
+    <text x="830" y="318" text-anchor="middle" font-size="12" font-weight="700">IR RX 3</text>
+    <path class="wire" stroke="var(--w-ir4)" d="M570 380 H725"/>
+    <path class="wire" stroke="var(--w-ir4)" d="M640 380 V350 H670"/>
+    <circle cx="640" cy="380" r="4" fill="var(--w-ir4)"/>
+    <rect class="box" x="670" y="341" width="60" height="18" rx="3"/>
+    <text x="700" y="354" text-anchor="middle" font-size="11">100 k&Omega;</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M730 350 H800"/>
+    <path class="sym" d="M749 369 V391 L725 380 Z"/>
+    <path class="symline" d="M725 369 V391"/>
+    <path class="symline" marker-end="url(#arr)" d="M774 358 L759 371"/>
+    <path class="symline" marker-end="url(#arr)" d="M786 364 L771 377"/>
+    <path class="wire" stroke="var(--w-gnd)" d="M749 380 H880"/>
+    <text x="708" y="398" class="pin" font-size="11">K</text>
+    <text x="754" y="398" class="pin" font-size="11">A</text>
+    <text x="830" y="398" text-anchor="middle" font-size="12" font-weight="700">IR RX 4</text>
+    <circle cx="880" cy="140" r="3.5" fill="var(--w-gnd)"/>
+    <circle cx="800" cy="190" r="3.5" fill="var(--w-3v3)"/>
+    <circle cx="880" cy="220" r="3.5" fill="var(--w-gnd)"/>
+    <circle cx="800" cy="270" r="3.5" fill="var(--w-3v3)"/>
+    <circle cx="880" cy="300" r="3.5" fill="var(--w-gnd)"/>
+    <circle cx="800" cy="350" r="3.5" fill="var(--w-3v3)"/>
+    <text x="800" y="96" text-anchor="middle" class="pin" font-size="11">3V3</text>
+    <text x="880" y="128" text-anchor="middle" class="pin" font-size="11">GND</text>
+    <text x="780" y="66" text-anchor="middle" font-size="12" class="muted">4 bare IR receiver LEDs (no module boards)</text>
+    <text x="520" y="525" font-size="12" class="muted">K = cathode, short leg, to the GPIO. A = anode, long leg, to GND.</text>
+    <text x="520" y="541" font-size="12" class="muted">Lines that cross without a dot are not connected.</text>
   </svg>
   </div>
   <div class="legend">
@@ -242,19 +267,69 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
     <span><span class="dot" style="background:var(--w-gnd)"></span>GND</span>
     <span><span class="dot" style="background:var(--w-sda)"></span>I2C SDA</span>
     <span><span class="dot" style="background:var(--w-scl)"></span>I2C SCL</span>
-    <span><span class="dot" style="background:var(--w-ir1)"></span>IR analog outputs (AO)</span>
+    <span><span class="dot" style="background:var(--w-ir1)"></span>IR receiver signals</span>
   </div>
+
+  <h3>Circuit diagram</h3>
+  <p>The receiver is a photodiode used in reverse: its <b>cathode faces the positive side</b>. It passes a tiny current in proportion to the IR reaching it, and the 100&nbsp;k&Omega; resistor turns that current into a voltage the ADC can read. <b>More IR means a lower voltage</b>, which is what <code>IR_ANALOG_INVERTED=1</code> expects.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 940 420" role="img" aria-label="Circuit diagram: IR receiver LED with 100 kilo-ohm pull-up to 3V3, and optional IR transmitter LED with 150 ohm series resistor">
+    <text x="230" y="24" text-anchor="middle" font-size="15" font-weight="700">Receiver channel (build 4 of these)</text>
+    <text x="180" y="54" text-anchor="middle" font-size="13">3V3</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M165 62 H195 M180 62 V90"/>
+    <rect class="box" x="166" y="90" width="28" height="68" rx="3"/>
+    <text x="156" y="120" text-anchor="end" font-size="13" font-weight="700">R1</text>
+    <text x="156" y="138" text-anchor="end" font-size="13">100 k&Omega;</text>
+    <path class="wire" stroke="var(--w-ir1)" d="M180 158 V238"/>
+    <path class="wire" stroke="var(--w-ir1)" d="M180 196 H330"/>
+    <circle cx="180" cy="196" r="4.5" fill="var(--w-ir1)"/>
+    <text x="338" y="194" font-size="13">GPIO 34, 35,</text>
+    <text x="338" y="212" font-size="13">32 or 33</text>
+    <path class="sym" d="M162 278 H198 L180 242 Z"/>
+    <path class="symline" d="M162 238 H198"/>
+    <path class="symline" marker-end="url(#arr)" d="M248 224 L212 248"/>
+    <path class="symline" marker-end="url(#arr)" d="M260 244 L224 268"/>
+    <text x="268" y="232" font-size="12" class="muted">IR in</text>
+    <text x="150" y="246" text-anchor="end" font-size="12">K (short leg)</text>
+    <text x="150" y="264" text-anchor="end" font-size="13" font-weight="700">D1</text>
+    <text x="150" y="282" text-anchor="end" font-size="12">A (long leg)</text>
+    <path class="wire" stroke="var(--w-gnd)" d="M180 278 V330 M160 330 H200 M167 338 H193 M174 346 H186"/>
+    <text x="180" y="368" text-anchor="middle" font-size="13">GND</text>
+
+    <path class="symline" stroke-dasharray="6 5" d="M470 40 V390"/>
+
+    <text x="700" y="24" text-anchor="middle" font-size="15" font-weight="700">IR transmitter LED (only if you use them)</text>
+    <text x="660" y="54" text-anchor="middle" font-size="13">3V3</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M645 62 H675 M660 62 V90"/>
+    <rect class="box" x="646" y="90" width="28" height="68" rx="3"/>
+    <text x="636" y="120" text-anchor="end" font-size="13" font-weight="700">R2</text>
+    <text x="636" y="138" text-anchor="end" font-size="13">150 &Omega;</text>
+    <path class="wire" stroke="var(--w-3v3)" d="M660 158 V242"/>
+    <path class="sym" d="M642 242 H678 L660 278 Z"/>
+    <path class="symline" d="M642 278 H678"/>
+    <path class="symline" marker-end="url(#arr)" d="M692 248 L728 224"/>
+    <path class="symline" marker-end="url(#arr)" d="M704 268 L740 244"/>
+    <text x="748" y="232" font-size="12" class="muted">IR out</text>
+    <text x="630" y="246" text-anchor="end" font-size="12">A (long leg)</text>
+    <text x="630" y="264" text-anchor="end" font-size="13" font-weight="700">D2</text>
+    <text x="630" y="282" text-anchor="end" font-size="12">K (short leg)</text>
+    <path class="wire" stroke="var(--w-gnd)" d="M660 278 V330 M640 330 H680 M647 338 H673 M654 346 H666"/>
+    <text x="660" y="368" text-anchor="middle" font-size="13">GND</text>
+    <text x="700" y="398" text-anchor="middle" font-size="12" class="muted">About 13 mA per LED, always on. One resistor per LED.</text>
+  </svg>
+  </div>
+  <div class="note"><b>Before you wire it:</b> this assumes the common 2-leg IR receiver LED (usually black). A 3-pin receiver such as TSOP1738 or VS1838B will not work here. Leg lengths vary between sellers: if the reading does not change when you aim a TV remote at the receiver, swap its two legs. Keep sunlight off the receivers, and put a black sleeve between a transmitter LED and its receiver so light does not leak across.</div>
 
   <h3>Pin table (as built)</h3>
   <div class="tbl"><table>
-    <tr><th>Module pin</th><th>ESP32 pin</th><th>Why this pin</th></tr>
+    <tr><th>Part / pin</th><th>ESP32 pin</th><th>Why this pin</th></tr>
     <tr><td>OLED SDA / SCL</td><td>GPIO21 / GPIO22</td><td>Default hardware I2C. Bus runs at 100&nbsp;kHz in this build because the MLX shares it.</td></tr>
     <tr><td>OLED VCC / GND</td><td>3V3 / GND</td><td>Board has its own pull-ups (4.7&ndash;10&nbsp;k&Omega;).</td></tr>
-    <tr><td>IR 1 AO</td><td>GPIO34</td><td>ADC1 channel, input-only.</td></tr>
-    <tr><td>IR 2 AO</td><td>GPIO35</td><td>ADC1, input-only. Reused as analog because DO is not read when there are several modules.</td></tr>
-    <tr><td>IR 3 AO</td><td>GPIO32</td><td>ADC1.</td></tr>
-    <tr><td>IR 4 AO</td><td>GPIO33</td><td>ADC1.</td></tr>
-    <tr><td>IR VCC / GND (all 4)</td><td>3V3 / GND rail</td><td>3V3 keeps the module outputs within ESP32 limits.</td></tr>
+    <tr><td>IR RX 1 cathode</td><td>GPIO34</td><td>ADC1 channel, input-only. Needs the external 100&nbsp;k&Omega; to 3V3.</td></tr>
+    <tr><td>IR RX 2 cathode</td><td>GPIO35</td><td>ADC1, input-only. Needs the external 100&nbsp;k&Omega; to 3V3.</td></tr>
+    <tr><td>IR RX 3 cathode</td><td>GPIO32</td><td>ADC1. 100&nbsp;k&Omega; to 3V3.</td></tr>
+    <tr><td>IR RX 4 cathode</td><td>GPIO33</td><td>ADC1. 100&nbsp;k&Omega; to 3V3.</td></tr>
+    <tr><td>IR RX anodes (all 4)</td><td>GND rail</td><td>Common ground.</td></tr>
     <tr><td>GY-906 SDA / SCL <i>(optional)</i></td><td>GPIO21 / GPIO22</td><td>Same wires as the OLED. Needs <code>MLX_ENABLED=1</code>.</td></tr>
     <tr><td>BOOT button</td><td>GPIO0 (on-board)</td><td>Short press = next OLED screen; hold 1.5&nbsp;s = recalibrate. Do not hold at reset.</td></tr>
     <tr><td>Status LED</td><td>GPIO2 (on-board)</td><td>Shows the highest band: brief heartbeat (low), 1&nbsp;Hz (weak), 4&nbsp;Hz (suspicious), solid (strong).</td></tr>
@@ -267,7 +342,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
     <div class="card"><b>Shared I2C bus</b><p>The MLX90614 is an SMBus part limited to 100&nbsp;kHz. Sharing a bus slows OLED redraws about 4&times; and a stuck device can stall the other. Separate buses (<code>MLX_SHARE_OLED_BUS=0</code>) use GPIO18/19 for the MLX instead.</p></div>
   </div>
 
-  <div class="note"><b>Optional upgrades, not wired in this build.</b> <code>IR_MODE_ACTIVE_MODULATED</code> adds one emitter-switch GPIO per module (27, 26, 25, 13) so the firmware can pulse each IR LED and subtract ambient light. A buzzer can go on <code>PIN_BUZZER</code> via an NPN transistor. Both are described in <code>docs/hardware.md</code>.</div>
+  <div class="note"><b>Optional upgrades, not wired in this build.</b> <code>IR_MODE_ACTIVE_MODULATED</code> adds one switch GPIO per transmitter LED (27, 26, 25, 13), driving a transistor, so the firmware can pulse each LED and subtract ambient light. A buzzer can go on <code>PIN_BUZZER</code> via an NPN transistor. Both are described in <code>docs/hardware.md</code>.</div>
 </section>
 
 <!-- ======================================================= -->
@@ -303,7 +378,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
   <p>The analyzers (<code>IrAnalyzer</code>, <code>ThermalAnalyzer</code>, <code>TrafficAnalyzer</code>, <code>DetectionEngine</code>) have no Arduino dependencies, so they compile and run in host unit tests (<code>pio test -e native</code>).</p>
 
   <h3>4.1 Infrared: look for short, repeatable reflection peaks</h3>
-  <p><code>IRDetector</code> reads each module's analog output as a 12-bit value (0&ndash;4095). These modules pull AO <i>down</i> when more light is reflected, so the code flips it (<code>4095 &minus; raw</code>) and <i>bigger always means more reflection</i>. Each module has its own <code>IrAnalyzer</code>:</p>
+  <p><code>IRDetector</code> reads each receiver&rsquo;s pin as a 12-bit value (0&ndash;4095). The voltage goes <i>down</i> when more IR reaches the receiver, so the code flips it (<code>4095 &minus; raw</code>) and <i>bigger always means more IR</i>. Each receiver has its own <code>IrAnalyzer</code>:</p>
   <ol>
     <li><b>Median filter</b> over 5 samples removes single-sample glitches.</li>
     <li><b>Calibration</b>: the first 100 samples (2&nbsp;s) give a <code>baseline</code> (mean) and <code>noise</code> (std-dev, floored at 6 counts, the ESP32 ADC noise floor). Hold the sensor still and pointing at a neutral surface during this.</li>
@@ -320,7 +395,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
     <tr><td>2 or more</td><td>50&ndash;100</td><td>Repeatable while sweeping: this is what a lens looks like. 3+ peaks adds up to 20 more points.</td></tr>
     <tr><td>Broad reflection seen</td><td>capped at 49</td><td>Mirror / glossy surface.</td></tr>
   </table></div>
-  <p>With four modules, each keeps its own baseline and peak history; the one with the strongest evidence sets the IR score and is reported as <code>module N</code>. Mount them side by side, 1&ndash;2&nbsp;cm apart, to cover a strip four times wider per sweep.</p>
+  <p>With four receivers, each keeps its own baseline and peak history; the one with the strongest evidence sets the IR score and is reported as <code>module N</code>. Mount them side by side, 1&ndash;2&nbsp;cm apart, to cover a strip four times wider per sweep.</p>
 
   <h3>4.2 Thermal: look for a hot spot (currently disabled)</h3>
   <p>With <code>MLX_ENABLED=1</code>, <code>Mlx90614.cpp</code> reads ambient and object temperature over SMBus and checks the PEC (CRC) byte on every read. <code>ThermalAnalyzer</code> then:</p>
@@ -404,9 +479,9 @@ combinedScore = associationConfirmed
   <p>Hardware is selected by build flags in <code>platformio.ini</code>; thresholds live in <code>cfg::</code> in <code>AppConfig.h</code>.</p>
   <div class="tbl"><table>
     <tr><th>Flag / constant</th><th>Current</th><th>Effect</th></tr>
-    <tr><td><code>IR_SENSOR_COUNT</code></td><td>4</td><td>1&ndash;4 analog IR modules; pins from <code>PIN_IR_ANALOG*</code>.</td></tr>
+    <tr><td><code>IR_SENSOR_COUNT</code></td><td>4</td><td>1&ndash;4 analog IR channels; pins from <code>PIN_IR_ANALOG*</code>.</td></tr>
     <tr><td><code>IR_SENSOR_MODE</code></td><td><code>ACTIVE_CONSTANT</code></td><td>Also <code>PASSIVE</code> (emitter off) and <code>ACTIVE_MODULATED</code> (emitter on/off subtraction).</td></tr>
-    <tr><td><code>IR_ANALOG_INVERTED</code></td><td>1</td><td>Set 0 if your module's AO rises with reflection.</td></tr>
+    <tr><td><code>IR_ANALOG_INVERTED</code></td><td>1</td><td>1 matches the pull-up circuit above. Set 0 if the pin voltage rises with IR.</td></tr>
     <tr><td><code>MLX_ENABLED</code></td><td>0</td><td>1 turns the thermal path back on.</td></tr>
     <tr><td><code>MLX_SHARE_OLED_BUS</code></td><td>1</td><td>0 puts the MLX on its own bus (GPIO18/19).</td></tr>
     <tr><td><code>OLED_CONTROLLER_SH1106</code></td><td>unset (SSD1306)</td><td>Define it if the image is shifted or noisy.</td></tr>
@@ -426,12 +501,12 @@ combinedScore = associationConfirmed
 <pre><code>pio test -e native                                      # algorithms, no hardware
 pio run -e hwtest_i2c  -t upload &amp;&amp; pio device monitor   # bus idle HIGH, OLED at 0x3C
 pio run -e hwtest_oled -t upload &amp;&amp; pio device monitor   # sharp text? else try SH1106
-pio run -e hwtest_ir   -t upload &amp;&amp; pio device monitor   # baseline/noise; paper at 1 cm
+pio run -e hwtest_ir   -t upload &amp;&amp; pio device monitor   # baseline/noise; TV remote test
 pio run -e hwtest_wifi -t upload &amp;&amp; pio device monitor   # APs listed, frames counted
 pio run -t upload      &amp;&amp; pio device monitor            # full firmware</code></pre>
   <ol>
     <li><b>I2C:</b> the scan must find <code>0x3C</code> (OLED). With the MLX enabled and sharing the bus, also <code>0x5A</code>.</li>
-    <li><b>IR:</b> note each module's baseline and noise, then bring white paper to 1&nbsp;cm. If the value <i>falls</i> as paper approaches, <code>IR_ANALOG_INVERTED=1</code> is correct.</li>
+    <li><b>IR:</b> with no IR around, each channel should sit near 4095. Aim a TV remote at one receiver: only that channel&rsquo;s <code>min</code> should drop. A steady reading of 0 points to a missing resistor or a short to GND; a steady value of a few hundred points to a receiver fitted backwards.</li>
     <li><b>Main firmware:</b> keep the sensor still during the first ~2&nbsp;s while it calibrates, then sweep slowly at 1&ndash;3&nbsp;cm over the suspect area.</li>
   </ol>
 </section>
@@ -440,7 +515,7 @@ pio run -t upload      &amp;&amp; pio device monitor            # full firmware<
 <section id="limits">
   <h2>9. Honest limits</h2>
   <div class="good"><b>It can:</b> flag repeatable IR reflection at close range, reject mirrors and saturated readings, rank sustained upstream-heavy 2.4&nbsp;GHz transmitters, and queue/upload events without duplicates.</div>
-  <div class="note"><b>It cannot:</b> find a lens across a room with a TCRT5000 or FC-51; identify a camera from a MAC address; see 5&nbsp;GHz, Ethernet, SD-card-only or idle cameras; read encrypted traffic; or watch every channel while staying online. The strongest wireless output is <i>&ldquo;Sustained wireless activity &mdash; source unverified&rdquo;</i>. Per the README, the firmware compiles and passes its host tests but has <b>not yet been validated on hardware</b>, so treat every score as a lead to check by hand.</div>
+  <div class="note"><b>It cannot:</b> find a lens across a room with bare IR LEDs; see a lens reflection without an IR source; identify a camera from a MAC address; see 5&nbsp;GHz, Ethernet, SD-card-only or idle cameras; read encrypted traffic; or watch every channel while staying online. The strongest wireless output is <i>&ldquo;Sustained wireless activity &mdash; source unverified&rdquo;</i>. Per the README, the firmware compiles and passes its host tests but has <b>not yet been validated on hardware</b>, so treat every score as a lead to check by hand.</div>
 </section>
 
 <footer>Generated from the project sources: <code>platformio.ini</code>, <code>include/AppConfig.h</code>, <code>docs/hardware.md</code>, <code>src/*.cpp</code>.</footer>

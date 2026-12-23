@@ -10,7 +10,7 @@ with the bring-up programs (`hwtest_*`) before using the main firmware.
 | Component | Assumed part | Interface | Supply / logic | Confirm with | Config switch |
 |---|---|---|---|---|---|
 | MCU | ESP32-WROOM-32 DevKit V1 (`esp32dev`), dual-core 240 MHz, 520 KB SRAM, 4 MB flash, 2.4 GHz 802.11 b/g/n only | — | 3.3 V logic, **not 5 V tolerant** | boot log | `board =` in `platformio.ini` |
-| IR module | Reflective IR module: TCRT5000 board (AO + DO) or FC-51 (DO only). IR LED + phototransistor/photodiode + LM393 comparator; emitter permanently on | ADC (AO), GPIO (DO) | Power from **3.3 V** so DO stays 3.3 V | `hwtest_ir` | `IR_SENSOR_MODE`, `IR_HAS_ANALOG`, `IR_ANALOG_INVERTED`, `IR_DIGITAL_ACTIVE_LOW` |
+| IR receiver | 4 bare 2-leg IR receiver LEDs (photodiodes), no module board, each with a 100 kΩ pull-up. Optional IR transmitter LEDs, each with 150 Ω | ADC | 3.3 V | `hwtest_ir` | `IR_SENSOR_MODE`, `IR_SENSOR_COUNT`, `IR_ANALOG_INVERTED` |
 | Thermometer | MLX90614ESF on a GY-906 board (3 V "B" grade, or 5 V "A" grade with on-board regulator). Field of view set by suffix: -BAA/-AAA 90°, -BCC 35°, -BCF 10°, -DCI 5° | SMBus/I2C, addr 0x5A, **max 100 kHz** | 3.3 V; board has ~10 kΩ pull-ups | `hwtest_i2c`, `hwtest_mlx` | `MLX_SHARE_OLED_BUS`, `PIN_I2C_MLX_*` |
 | Display | "0.9 inch" = 0.96" 128×64 monochrome OLED, SSD1306 controller (1.3" boards are usually SH1106) | I2C, addr 0x3C (some 0x3D) | 3.3 V; board has 4.7–10 kΩ pull-ups | `hwtest_i2c`, `hwtest_oled` | `OLED_CONTROLLER_SH1106`, `OLED_I2C_ADDRESS` |
 | Button | DevKit BOOT button (GPIO0) | GPIO | active low | serial `[sys]` messages | `PIN_BUTTON` |
@@ -41,10 +41,9 @@ with the bring-up programs (`hwtest_*`) before using the main firmware.
 | GY-906 GND | GND | |
 | GY-906 SDA | **GPIO18** | I2C1, 100 kHz (SMBus limit) |
 | GY-906 SCL | **GPIO19** | |
-| IR module VCC | 3V3 | **not 5 V** — DO would then swing to 5 V |
-| IR module GND | GND | |
-| IR module AO | **GPIO34** | ADC1_CH6, input-only. ADC2 pins cannot be read while Wi-Fi is on |
-| IR module DO | **GPIO35** | input-only; the module drives it with its own pull-up |
+| IR receiver 1 cathode (short leg) | **GPIO34** | ADC1_CH6, input-only. 100 kΩ from this pin to 3V3. ADC2 pins cannot be read while Wi-Fi is on |
+| IR receiver anodes (long leg) | GND | common to all four |
+| IR transmitter LEDs (optional) | 3V3 and GND | 3V3 → 150 Ω → anode; cathode → GND. One resistor per LED |
 | IR emitter switch (Mode B only) | **GPIO27** | 1 kΩ to an NPN base (2N2222/BC547) or 100 Ω to a logic-level N-MOSFET gate (AO3400) with 100 kΩ gate pull-down; transistor switches the IR LED cathode |
 | Button | GPIO0 | on-board BOOT button; do not hold during reset |
 | Status LED | GPIO2 | on-board LED |
@@ -53,11 +52,11 @@ with the bring-up programs (`hwtest_*`) before using the main firmware.
 Pins deliberately avoided: GPIO6–11 (SPI flash), GPIO12 (flash-voltage strap),
 GPIO15/5 (boot straps), ADC2 pins for analog input (unusable with Wi-Fi).
 
-**Several IR modules (`-DIR_SENSOR_COUNT=2..4`).** Every module needs an AO
-pin; DO is not used, so GPIO35 becomes module 2's analog input. All modules
-share 3V3 and GND.
+**Four receivers (`-DIR_SENSOR_COUNT=4`).** Each receiver has its own pin and
+its own 100 kΩ pull-up to 3V3; all anodes share GND. More IR pulls the pin
+voltage down, which matches `IR_ANALOG_INVERTED=1`.
 
-| Module | AO | Emitter switch (Mode B only) |
+| Receiver | ADC pin | Emitter switch (Mode B only) |
 |---|---|---|
 | 1 | GPIO34 | GPIO27 |
 | 2 | GPIO35 | GPIO26 |
@@ -84,9 +83,10 @@ the other one's transfers. Two buses is the default for that reason.
 idle HIGH. If a bare sensor without pull-ups is used, add 4.7 kΩ from SDA and
 SCL to 3V3.
 
-**Power budget.** ESP32 Wi-Fi bursts up to ~240 mA, OLED ~20 mA, IR module
-~20 mA, MLX90614 ~2 mA. The DevKit's 3.3 V regulator handles this from USB.
-Brown-out resets during Wi-Fi bursts point to a poor USB cable or supply.
+**Power budget.** ESP32 Wi-Fi bursts up to ~240 mA, OLED ~20 mA, each IR
+transmitter LED ~13 mA (if fitted), MLX90614 ~2 mA. The DevKit's 3.3 V
+regulator handles this from USB. Brown-out resets during Wi-Fi bursts point
+to a poor USB cable or supply.
 
 ## 3. Subsystem feasibility
 
@@ -94,16 +94,14 @@ Brown-out resets during Wi-Fi bursts point to a poor USB cable or supply.
 
 * **A PIR sensor cannot detect camera lenses.** PIR elements respond only to
   *changes* in far-infrared (body heat) radiation and are not used here.
-* **Stock reflective modules (Mode `ACTIVE_CONSTANT`).** TCRT5000 is specified
-  for 0.2–15 mm (peak ~2.5 mm); FC-51 is sold as a 2–30 cm *obstacle*
-  detector. The emitter and detector sit side by side with wide beams, so they
-  measure diffuse reflectance at very short range. They **cannot** find a lens
-  across a room. What they can do: during a close sweep (1–3 cm) over a
-  suspect spot (a hole in a smoke detector, charger or clock face) they show
-  reflectance changes. The firmware counts short, repeatable peaks and rejects
-  long plateaus (mirrors, glossy panels) and saturated readings. Ambient IR
-  (sunlight, incandescent lamps) cannot be separated from reflection in this
-  mode.
+* **Bare receiver LEDs (this build).** A small photodiode with a 100 kΩ
+  resistor gives a weak signal: expect useful response only at very short
+  range, and tune the resistor (100 kΩ to 1 MΩ) if nothing moves. They
+  **cannot** find a lens across a room. Without transmitter LEDs they detect
+  only IR that something else emits. The firmware counts short, repeatable
+  peaks and rejects long plateaus and saturated readings. Ambient IR
+  (sunlight, incandescent lamps) cannot be separated from a real source in
+  this mode. Not yet measured on this hardware.
 * **Modulated (Mode B, `ACTIVE_MODULATED`).** Supported in firmware: the
   emitter is switched by GPIO27 and each sample averages 4 (on − off) pairs,
   which cancels ambient IR. It needs the module's IR LED to be switchable: cut

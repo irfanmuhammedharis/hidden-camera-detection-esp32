@@ -3,7 +3,7 @@
 A PlatformIO / Arduino-ESP32 prototype that gathers **evidence for manual
 hidden-camera inspection** from three independent sources:
 
-* **IR**: reflection peaks from a reflective IR module during a close sweep;
+* **IR**: short peaks seen by bare IR receiver LEDs during a close sweep;
 * **Thermal**: localized heating measured with an MLX90614ESF;
 * **Wi-Fi**: passive 802.11 header metadata showing devices with sustained,
   video-like upload patterns.
@@ -20,7 +20,7 @@ heuristic**, not a probability. The strongest possible wireless result reads
 
 | Can | Cannot |
 |---|---|
-| Flag short, repeatable IR reflection peaks at 1–3 cm with the stock module | Find lenses across a room with a TCRT5000/FC-51 (see `docs/hardware.md` §3.1) |
+| Flag short, repeatable IR peaks at close range with bare receiver LEDs | Find lenses across a room with a TCRT5000/FC-51 (see `docs/hardware.md` §3.1) |
 | Reject mirrors and glossy panels (long plateaus) and saturated readings | Use a PIR or a 38 kHz IR receiver to find lenses |
 | Detect warm objects that fill the MLX90614's field of view (≤ 2 cm for 90° parts) | Tell camera electronics from any other warm object |
 | Rank 2.4 GHz transmitters by sustained, continuous, upstream, periodic traffic | See 5 GHz, Ethernet, SD-card-only or idle cameras; read encrypted payloads |
@@ -55,11 +55,11 @@ Hardware options are build flags, e.g. in `platformio.ini`:
 
 | Signal | GPIO | | Signal | GPIO |
 |---|---|---|---|---|
-| OLED SDA / SCL | 21 / 22 (I2C0, 400 kHz) | | IR AO / DO | 34 / 35 |
+| OLED SDA / SCL | 21 / 22 (I2C0, 400 kHz) | | IR receivers 1–4 | 34 / 35 / 32 / 33 |
 | MLX90614 SDA / SCL | 18 / 19 (I2C1, 100 kHz) | | IR emitter switch (Mode B) | 27 |
 | Button (BOOT) | 0 | | Status LED / buzzer | 2 / 25 (optional) |
 
-All modules are powered from **3V3**. Full table, pull-ups and power budget:
+All parts are powered from **3V3**. Each IR receiver LED needs a 100 kΩ pull-up. Full table, pull-ups and power budget:
 `docs/hardware.md`.
 
 ## Architecture
