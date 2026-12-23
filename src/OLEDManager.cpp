@@ -131,9 +131,12 @@ void drawStartup(const UiSnapshot &s) {
 // The home page answers one question: "what should I do now?"
 void drawHome(const UiSnapshot &s) {
   const DetectionResult &d = s.detection;
-  const bool heatFitted = s.thermal.health != HealthStatus::NotInstalled;
-  const bool setting = s.ir.calibrating || (heatFitted && s.thermal.calibrating);
-  const bool fault = s.ir.health == HealthStatus::Failed || s.thermal.health == HealthStatus::Failed;
+  // A failed heat sensor never finishes calibrating (it takes no readings), so
+  // only a working one may hold the screen on "please wait".
+  const bool setting = s.ir.calibrating || (usable(s.thermal.health) && s.thermal.calibrating);
+  // Only the IR modules make the scanner unusable. A failed heat sensor is
+  // reported on serial; the screen keeps showing the IR result.
+  const bool fault = s.ir.health == HealthStatus::Failed;
 
   const char *hint;
   char buf[24];
