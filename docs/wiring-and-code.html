@@ -363,7 +363,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
   <div class="flow">
     <div class="step"><b>INITIALIZE</b>Calibrate sensors, boot OLED.</div><span class="arrow">&rarr;</span>
     <div class="step"><b>SENSOR_SCAN</b>15&nbsp;s, passive AP scan.</div><span class="arrow">&rarr;</span>
-    <div class="step"><b>WIFI_OBSERVATION</b>Survey channels 1&ndash;11 twice, then 2&ndash;3 busiest channels for 20&nbsp;s each.</div><span class="arrow">&rarr;</span>
+    <div class="step"><b>WIFI_OBSERVATION</b>Survey channels 1&ndash;13 twice, then 2&ndash;3 busiest channels for 20&nbsp;s each.</div><span class="arrow">&rarr;</span>
     <div class="step"><b>LOCAL_ANALYSIS</b>Build summary, run engine, queue events.</div><span class="arrow">&rarr;</span>
     <div class="step"><b>CONNECT_CLOUD</b>Join Wi-Fi, sync time (NTP). Skipped when offline.</div><span class="arrow">&rarr;</span>
     <div class="step"><b>UPLOAD_RESULTS</b>Status, readings, up to 8 events.</div><span class="arrow">&rarr;</span>
@@ -418,7 +418,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padd
     <tr><td>Burst periodicity</td><td>0.10</td><td>Regular bursts (frame/GOP cadence).</td></tr>
     <tr><td>Stability</td><td>0.05</td><td>Low variation between bins.</td></tr>
   </table></div>
-  <p>The weighted result is then <b>gated and capped</b>: below the minimum video bitrate it's not scored; above ~12&nbsp;Mbit/s it is penalised (bulk download); under 8&nbsp;s of observation the score is capped at 24; non-continuous traffic or a router without a camera-like SSID caps at 49; and nothing exceeds 74 until the same device has been seen in at least two sessions. Camera-vendor OUIs (the first three bytes of the MAC) and SSIDs add a small supporting hint, never proof. Serial logs show a salted hash instead of the real MAC unless <code>kFeatureLogFullMac</code> is set.</p>
+  <p>The weighted result is then <b>gated and capped</b>: below the minimum video bitrate it's not scored; above ~12&nbsp;Mbit/s it is penalised (bulk download); under 8&nbsp;s of observation the score is capped at 24; non-continuous traffic, two-way traffic (a call or browsing), or a router or random MAC without a camera-like SSID caps at 49; and nothing exceeds 74 until the same device has been seen in at least two sessions. Camera-vendor OUIs (the first three bytes of the MAC) and SSIDs add a small supporting hint, never proof. Serial logs show a salted hash instead of the real MAC unless <code>kFeatureLogFullMac</code> is set.</p>
 </section>
 
 <!-- ======================================================= -->
@@ -488,7 +488,7 @@ combinedScore = associationConfirmed
     <tr><td><code>kIrThresholdSigma</code></td><td>4.0</td><td>Peak threshold in noise standard deviations.</td></tr>
     <tr><td><code>kIrMaxPeakMs</code></td><td>1500</td><td>Longer plateaus are treated as flat surfaces.</td></tr>
     <tr><td><code>kThermalAnomalyC</code></td><td>1.5</td><td>Heat rise over reference to flag.</td></tr>
-    <tr><td><code>kWifiLastChannel</code></td><td>11</td><td>Raise to 13 where regulations allow.</td></tr>
+    <tr><td><code>kWifiLastChannel</code></td><td>13</td><td>Lower to 11 to skip the two top channels.</td></tr>
     <tr><td><code>kEventThreshold</code> / <code>kEventCooldownMs</code></td><td>50 / 120000</td><td>When events fire and how often.</td></tr>
   </table></div>
   <p>All thresholds are <b>initial engineering values</b>, not calibrated constants. Tune them with <code>docs/calibration.md</code>.</p>

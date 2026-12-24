@@ -55,6 +55,7 @@ const char *stateName(SystemState s) {
     case SystemState::ConnectCloud: return "CONNECT_CLOUD";
     case SystemState::UploadResults: return "UPLOAD_RESULTS";
     case SystemState::ResumeScan: return "RESUME_SCAN";
+    case SystemState::FindSignal: return "FIND_SIGNAL";
   }
   return "?";
 }
@@ -213,6 +214,7 @@ void SystemManager::uiTask() {
     if (nextScreenRequested_.exchange(false)) oled_.nextScreen();
 
     oled_.render(uiSnapshot(), now);
+    findRequested_.store(oled_.current() == Screen::Find);
 
     // Status LED: off / 1 Hz / 4 Hz / solid by the highest band, heartbeat when low.
     SuspicionBand band;
@@ -247,7 +249,15 @@ UiSnapshot SystemManager::uiSnapshot() {
     s.detection = detection_;
     s.alertActive = alertActive_;
     s.lastAlert = lastAlert_;
+    if (const WifiSuspect *target = wifi::featuredSuspect(wifiSummary_)) {
+      s.target = *target;
+      s.hasTarget = true;
+    }
+    s.canFind = oled_.present() && s.hasTarget && detection_.wirelessBand >= SuspicionBand::Suspicious;
+    s.wifiChecked = wifiSummary_.observedSec > 0.0f;
+    s.wifiFailed = wifiSummary_.health == HealthStatus::Failed;
   }
+  s.find = wifi_.findReading();
   s.booting = booting_.load();
   s.uptimeSec = (millis() - bootMs_) / 1000;
   return s;
@@ -352,7 +362,9 @@ void SystemManager::evaluateDetection(uint32_t nowMs) {
     for (size_t k = 0; k < ne; ++k) Serial.printf(" %s", ev[k]);
     Serial.println();
     if (stored.type != EventType::PhysicalAnomaly)
-      Serial.println("[ALERT]   Sustained wireless activity - source unverified. Check router client list / power-cycle test.");
+      Serial.println((stored.evidence & evidence::kWifiSustainedData)
+                         ? "[ALERT]   Sustained wireless activity - source unverified. Check router client list / power-cycle test."
+                         : "[ALERT]   Wireless device to check - source unverified. Search the room and check the router client list.");
     Serial.printf("[ALERT]   Recommended: %s\n", recommendationText(res.recommendation));
   }
 }
@@ -386,6 +398,11 @@ void SystemManager::enterState(SystemState s, uint32_t nowMs) {
       cloud_.setSnapshot(cloudSnapshot());
       cloud_.startSession(nowMs);
       break;
+    case SystemState::FindSignal:
+      WiFi.disconnect();
+      cloud_.setWifiConnected(false);
+      findStarted_ = false;
+      break;
     case SystemState::ResumeScan:
       WiFi.disconnect();  // frees the radio for the next observation window
       cloud_.setWifiConnected(false);
@@ -407,6 +424,12 @@ void SystemManager::reinitWifi() {
 void SystemManager::serviceState(uint32_t nowMs) {
   const SystemState s = static_cast<SystemState>(state_.load());
   const uint32_t inState = nowMs - stateEnteredMs_;
+
+  if (findRequested_.load() && s != SystemState::FindSignal && s != SystemState::Initialize) {
+    if (s == SystemState::UploadResults) cloud_.endSession();  // unsent events stay queued
+    enterState(SystemState::FindSignal, nowMs);
+    return;
+  }
 
   switch (s) {
     case SystemState::Initialize: {
@@ -499,6 +522,24 @@ void SystemManager::serviceState(uint32_t nowMs) {
       if (observationFailures_ >= 3) reinitWifi();
       enterState(SystemState::SensorScan, nowMs);
       break;
+
+    case SystemState::FindSignal:
+      if (!findRequested_.load()) {
+        wifi_.stopFind();
+        wifi_.abortObservation();
+        // Wait for the radio: a new network scan cannot start while it sniffs.
+        if (!wifi_.monitoring()) enterState(SystemState::ResumeScan, nowMs);
+      } else if (!findStarted_ && wifi_.serviceScan() && WiFi.status() != WL_CONNECTED) {
+        // The radio is free: search for the device the screen is talking about.
+        WifiSuspect target;
+        {
+          Lock l(mutex_);
+          if (const WifiSuspect *t = wifi::featuredSuspect(wifiSummary_)) target = *t;
+        }
+        wifi_.startFind(target.mac, target.channel);
+        findStarted_ = true;
+      }
+      break;
   }
 }
 
@@ -565,7 +606,7 @@ void SystemManager::printReport() {
                   w.continuity, w.upstreamRatio, w.vendor ? w.vendor : "");
   }
   if (ws.topScore >= cfg::kBandSuspicious)
-    Serial.println("          => Sustained wireless activity - source unverified");
+    Serial.println("          => Wireless device to check - source unverified");
   Serial.printf("Result  : physical %u (%s)  wireless %u (%s)  quality %s  association %s\n", det.physicalScore,
                 bandName(det.physicalBand), det.wirelessScore, bandName(det.wirelessBand), qualityName(det.quality),
                 det.associationConfirmed ? "confirmed" : "not established");

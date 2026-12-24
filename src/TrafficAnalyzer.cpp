@@ -88,19 +88,269 @@ const oui::VendorInfo *lookupVendor(const uint8_t *mac) {
   return nullptr;
 }
 
-bool ssidLooksLikeCamera(const char *ssid) {
-  // Generic substrings seen in camera set-up hotspots. Hint only: "cam" also
-  // matches ordinary names. Extend with SSIDs observed during validation.
-  static const char *const kPatterns[] = {"cam", "ipc", "dvr", "nvr", "spy", "hdwifi"};
+static bool lowerName(const char *ssid, char (&lower)[33]) {
   if (ssid == nullptr || ssid[0] == '\0') return false;
-  char lower[33];
   size_t n = 0;
   for (; ssid[n] != '\0' && n < sizeof(lower) - 1; ++n)
     lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(ssid[n])));
   lower[n] = '\0';
-  for (const char *p : kPatterns)
+  return true;
+}
+
+static bool isLetter(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
+
+// p occurs starting a word; with wholeWord it must not run on into more letters.
+static bool containsWord(const char *name, const char *p, bool wholeWord) {
+  const size_t len = std::strlen(p);
+  for (const char *at = std::strstr(name, p); at != nullptr; at = std::strstr(at + 1, p)) {
+    if (at != name && isLetter(at[-1])) continue;
+    if (wholeWord && isLetter(at[len])) continue;
+    return true;
+  }
+  return false;
+}
+
+// prefix, an optional underscore, then six or more digits and nothing else.
+static bool isSerialName(const char *name, const char *prefix) {
+  const size_t len = std::strlen(prefix);
+  if (std::strncmp(name, prefix, len) != 0) return false;
+  const char *p = name + len;
+  if (*p == '_') ++p;
+  size_t digits = 0;
+  for (; std::isdigit(static_cast<unsigned char>(*p)); ++p) ++digits;
+  return digits >= 6 && *p == '\0';
+}
+
+bool ssidNamesCamera(const char *ssid) {
+  // Set-up hotspot names of camera brands, and words used only for cameras.
+  // Brands that also sell plugs or bulbs are narrowed to their camera prefix.
+  static const char *const kBrands[] = {
+      "ipcam",    "spycam",   "webcam",  "hdwificam", "wyze",    "ezviz",    "hikvision", "dahua",
+      "reolink",  "foscam",   "amcrest", "tapo_cam",  "eufycam", "victure",  "netvue",    "wansview",
+      "blurams",  "peephole", "yi home", "yi iot"};
+  // Short words that also sit inside ordinary ones ("limousine", "wificampus").
+  static const char *const kShort[] = {"ipc", "imou", "annke", "wificam", "lookcam"};
+  char lower[33];
+  if (!lowerName(ssid, lower)) return false;
+  for (const char *p : kBrands)
+    if (containsWord(lower, p, false)) return true;
+  for (const char *p : kShort)
+    if (containsWord(lower, p, true)) return true;
+  return isSerialName(lower, "mv") || isSerialName(lower, "hsc");  // V380 cameras
+}
+
+bool ssidLooksLikeCamera(const char *ssid) {
+  // Generic substrings are a hint only: "cam" also matches ordinary names.
+  // Extend with SSIDs observed during validation.
+  static const char *const kHints[] = {"cam", "ipc", "dvr", "nvr", "spy", "nanny", "covert", "onvif", "p2p_"};
+  if (ssidNamesCamera(ssid)) return true;
+  char lower[33];
+  if (!lowerName(ssid, lower)) return false;
+  for (const char *p : kHints)
     if (std::strstr(lower, p) != nullptr) return true;
   return false;
+}
+
+void upsertSuspect(WifiSuspect *list, size_t &count, size_t maxCount, const WifiSuspect &s) {
+  WifiSuspect entry = s;
+  for (size_t i = 0; i < count; ++i) {
+    if (!macEqual(list[i].mac, s.mac)) continue;
+    const WifiSuspect &old = list[i];
+    if (old.bytesPerSec > s.bytesPerSec) entry = old;  // keep the one carrying traffic figures
+    entry.score = std::max(old.score, s.score);
+    entry.sessions = std::max(old.sessions, s.sessions);
+    entry.rssi = std::max(old.rssi, s.rssi);
+    entry.evidence = old.evidence | s.evidence;
+    if (entry.vendor == nullptr) entry.vendor = old.vendor != nullptr ? old.vendor : s.vendor;
+    if (entry.name[0] == '\0') std::memcpy(entry.name, old.name[0] != '\0' ? old.name : s.name, sizeof(entry.name));
+    for (size_t k = i + 1; k < count; ++k) list[k - 1] = list[k];
+    --count;
+    break;
+  }
+  size_t pos = count;
+  while (pos > 0 && list[pos - 1].score < entry.score) --pos;
+  if (pos >= maxCount) return;
+  for (size_t k = std::min(count, maxCount - 1); k > pos; --k) list[k] = list[k - 1];
+  list[pos] = entry;
+  if (count < maxCount) ++count;
+}
+
+// ---- Signal finder ------------------------------------------------------------
+
+static uint8_t finderLevel(float dbm) {
+  const float span = cfg::kFinderCeilingDbm - cfg::kFinderFloorDbm;
+  return static_cast<uint8_t>(std::lround(100.0f * sig::clamp01((dbm - cfg::kFinderFloorDbm) / span)));
+}
+
+void SignalFinder::add(int8_t rssi, uint32_t tMs) {
+  // After a silence the old averages say nothing about where we are now.
+  if (!started_ || tMs - lastMs_ > cfg::kFinderLostMs) {
+    started_ = true;
+    fast_ = slow_ = rssi;
+    readings_ = 1;
+    trend_ = Trend::Same;
+    lastMs_ = tMs;
+  } else {
+    // Weights follow elapsed time, so 10 beacons a second and one frame every
+    // two seconds behave alike.
+    const float dt = static_cast<float>(tMs - lastMs_) / 1000.0f;
+    lastMs_ = tMs;
+    fast_ += std::min(cfg::kFinderMaxWeight, 1.0f - std::exp(-dt / cfg::kFinderFastSec)) * (rssi - fast_);
+    slow_ += std::min(cfg::kFinderMaxWeight, 1.0f - std::exp(-dt / cfg::kFinderSlowSec)) * (rssi - slow_);
+    if (readings_ < 0xFF) ++readings_;
+    const float change = fast_ - slow_;
+    if (readings_ >= cfg::kFinderMinReadings) {
+      if (change > cfg::kFinderTrendOnDb)
+        trend_ = Trend::Warmer;
+      else if (change < -cfg::kFinderTrendOnDb)
+        trend_ = Trend::Colder;
+      else if (std::fabs(change) < cfg::kFinderTrendOffDb)
+        trend_ = Trend::Same;
+    }
+  }
+  peak_ = std::max(peak_, finderLevel(fast_));
+}
+
+FinderReading SignalFinder::read(uint32_t nowMs) const {
+  FinderReading r;
+  r.peak = peak_;
+  // Signed: a frame stamped by the Wi-Fi task can be newer than nowMs.
+  if (!started_ || static_cast<int32_t>(nowMs - lastMs_) > static_cast<int32_t>(cfg::kFinderLostMs)) return r;
+  r.heard = true;
+  r.level = finderLevel(fast_);
+  r.trend = trend_;
+  return r;
+}
+
+// ---- What the screen says about a suspect --------------------------------------
+
+const WifiSuspect *featuredSuspect(const WifiSummary &w) {
+  for (size_t i = 0; i < w.reportedSuspects; ++i)
+    if (namesCamera(w.suspects[i].evidence) && w.suspects[i].score >= cfg::kBandSuspicious) return &w.suspects[i];
+  return w.reportedSuspects > 0 ? &w.suspects[0] : nullptr;
+}
+
+const char *brandName(const char *vendor) {
+  static const char *const kBrands[][2] = {
+      {"hikvision", "Hikvision"}, {"dahua", "Dahua"},     {"ezviz", "EZVIZ"},       {"uniview", "Uniview"},
+      {"axis", "Axis"},           {"vivotek", "Vivotek"}, {"reolink", "Reolink"},   {"wyze", "Wyze"},
+      {"arlo", "Arlo"},           {"amcrest", "Amcrest"}, {"hanwha", "Hanwha"},     {"immedia", "Blink"},
+      {"avigilon", "Avigilon"},   {"mobotix", "Mobotix"}, {"geovision", "GeoVision"}, {"pelco", "Pelco"},
+      {"march", "March"},         {"arecont", "Arecont"}, {"sunell", "Sunell"},     {"bosch", "Bosch"},
+      {"flir", "FLIR"},           {"honeywell", "Honeywell"}, {"lt security", "LTS"}};
+  if (vendor == nullptr) return nullptr;
+  char lower[33];
+  size_t n = 0;
+  for (; vendor[n] != '\0' && n < sizeof(lower) - 1; ++n)
+    lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(vendor[n])));
+  lower[n] = '\0';
+  for (const auto &b : kBrands)
+    if (std::strstr(lower, b[0]) != nullptr) return b[1];
+  return nullptr;
+}
+
+void deviceLabel(const WifiSuspect &s, char *out, size_t outLen) {
+  const char *brand = brandName(s.vendor);
+  if (s.name[0] != '\0')
+    std::snprintf(out, outLen, "%s", s.name);
+  else if (brand != nullptr)
+    std::snprintf(out, outLen, "%s camera", brand);
+  else if (outLen > 0)
+    out[0] = '\0';
+}
+
+// ---- Cameras that identify themselves ------------------------------------------
+
+CameraWatch::Entry *CameraWatch::find(const uint8_t mac[6]) {
+  for (auto &e : entries_)
+    if (e.used && macEqual(e.mac, mac)) return &e;
+  return nullptr;
+}
+
+bool CameraWatch::knows(const uint8_t mac[6]) const {
+  for (const auto &e : entries_)
+    if (e.used && macEqual(e.mac, mac)) return true;
+  return false;
+}
+
+bool CameraWatch::wasReported(const uint8_t mac[6]) const {
+  for (size_t i = 0; i < reportedCount_; ++i)
+    if (macEqual(reported_[i], mac)) return true;
+  return false;
+}
+
+void CameraWatch::beginCycle() {
+  for (auto &e : entries_) e = Entry{};
+}
+
+void CameraWatch::add(const uint8_t mac[6], uint32_t ev, const char *name, uint8_t channel, int8_t rssi,
+                      bool advertised) {
+  if (channel >= 15) return;
+  Entry *e = find(mac);
+  if (e == nullptr) {
+    // A free slot, else the faintest device if this one is louder.
+    e = &entries_[0];
+    for (auto &c : entries_) {
+      if (!c.used) {
+        e = &c;
+        break;
+      }
+      if (c.peak < e->peak) e = &c;
+    }
+    if (e->used && e->peak >= rssi) return;
+    *e = Entry{};
+    e->used = true;
+    std::memcpy(e->mac, mac, 6);
+    e->peak = rssi;
+  }
+  e->evidence |= ev;
+  e->peak = std::max(e->peak, rssi);
+  if (advertised) e->fixedChannel = channel;
+  if (name != nullptr && name[0] != '\0') {
+    size_t n = 0;  // the screen font has ASCII only
+    for (; name[n] != '\0' && n < sizeof(e->name) - 1; ++n)
+      e->name[n] = (name[n] >= 32 && name[n] < 127) ? name[n] : '?';
+    e->name[n] = '\0';
+  }
+  if (e->readings[channel] < 0xFF) {
+    e->sum[channel] += rssi;
+    ++e->readings[channel];
+  }
+}
+
+void CameraWatch::finish(WifiSuspect *list, size_t &count, size_t maxCount) {
+  uint8_t now[kMaxCameraWatch][6];
+  size_t nowCount = 0;
+  for (const auto &e : entries_) {
+    if (!e.used) continue;
+    // Copies leaking into neighbouring channels are fainter, so judge the device
+    // on its own channel: the advertised one, else the loudest on average.
+    uint8_t channel = 0;
+    float mean = -128.0f;
+    for (uint8_t ch = 0; ch < 15; ++ch) {
+      if (e.readings[ch] < cfg::kCameraMinReadings || (e.fixedChannel != 0 && ch != e.fixedChannel)) continue;
+      const float m = static_cast<float>(e.sum[ch]) / e.readings[ch];
+      if (m > mean) {
+        mean = m;
+        channel = ch;
+      }
+    }
+    const int8_t limit = wasReported(e.mac) ? cfg::kCameraKeepRssiDbm : cfg::kCameraNearbyRssiDbm;
+    if (channel == 0 || mean < limit) continue;
+    WifiSuspect s;
+    std::memcpy(s.mac, e.mac, 6);
+    std::memcpy(s.name, e.name, sizeof(s.name));
+    s.channel = channel;
+    s.rssi = static_cast<int8_t>(std::lround(mean));
+    s.score = cfg::kBandSuspicious;  // worth checking; only traffic can raise it further
+    s.evidence = e.evidence;
+    const oui::VendorInfo *v = lookupVendor(e.mac);
+    s.vendor = v != nullptr ? v->name : nullptr;
+    upsertSuspect(list, count, maxCount, s);
+    std::memcpy(now[nowCount++], e.mac, 6);
+  }
+  std::memcpy(reported_, now, sizeof(now[0]) * nowCount);
+  reportedCount_ = nowCount;
 }
 
 // ---- Classifier ---------------------------------------------------------------------
@@ -137,6 +387,8 @@ Classification classifyFeatures(const DeviceFeatures &f, const ClassifierConfig 
   }
   // A single high packet rate is not enough: require sustained activity.
   if (f.continuity < 0.5f) score = std::min(score, 49.0f);
+  // Two-way traffic is a call or browsing; a camera sends far more than it gets.
+  if (!f.isAp && f.upstreamRatio < cfg::kCameraMinUpstreamRatio) score = std::min(score, 49.0f);
   // Routers forward everyone's downloads; an AP is only interesting when its
   // SSID looks like a camera set-up hotspot.
   if (f.isAp) {
@@ -187,6 +439,16 @@ bool TrafficAnalyzer::inList(const uint8_t (*list)[6], size_t n, const uint8_t *
   for (size_t i = 0; i < n; ++i)
     if (macEqual(list[i], mac)) return true;
   return false;
+}
+
+uint32_t TrafficAnalyzer::cameraIdentity(const uint8_t mac[6], const char *ssid) const {
+  if (isGroupAddress(mac)) return 0;
+  if ((haveOwnMac_ && macEqual(mac, ownMac_)) || inList(known_, knownCount_, mac)) return 0;
+  uint32_t found = 0;
+  const oui::VendorInfo *v = lookupVendor(mac);
+  if (v != nullptr && v->category == oui::VendorCategory::CameraVendor) found |= evidence::kWifiCameraVendorOui;
+  if (ssidNamesCamera(ssid)) found |= evidence::kWifiCameraLikeSsid;
+  return found;
 }
 
 void TrafficAnalyzer::beginSession(uint8_t channel, uint32_t nowMs) {
@@ -401,6 +663,8 @@ DeviceReport TrafficAnalyzer::makeReport(const DeviceStats &d, uint32_t nowMs, u
   if (isLocallyAdministered(d.mac)) {
     r.cls.evidence |= evidence::kWifiRandomizedMac;
     score *= cfg_.randomizedMacFactor;
+    // Phones and laptops hide their address, cameras hardly ever do.
+    if (!d.cameraSsid) score = std::min(score, static_cast<float>(cfg::kBandSuspicious - 1));
   }
   if (score >= cfg::kBandWeak) {
     if (r.vendor != nullptr && r.vendor->category == oui::VendorCategory::CameraVendor) {

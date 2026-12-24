@@ -194,6 +194,29 @@ void WiFiDetector::stopMonitoring() {
   if (queue_ != nullptr) xQueueReset(queue_);
 }
 
+// ---- Signal finder ------------------------------------------------------------
+
+void WiFiDetector::startFind(const uint8_t mac[6], uint8_t channel) {
+  {
+    Lock l(mutex_);
+    std::memcpy(findMac_, mac, 6);
+    findChannel_ = channel;
+    finder_.reset();
+  }
+  findWanted_.store(true);
+}
+
+void WiFiDetector::stopFind() {
+  findWanted_.store(false);
+  Lock l(mutex_);
+  finder_.reset();  // the next search must not show this one's marks
+}
+
+wifi::FinderReading WiFiDetector::findReading() const {
+  Lock l(mutex_);
+  return finder_.read(millis());
+}
+
 // ---- Observation cycle --------------------------------------------------------
 
 void WiFiDetector::startObservation() {
@@ -207,6 +230,24 @@ void WiFiDetector::abortObservation() { obsAbort_.store(true); }
 void WiFiDetector::service(uint32_t waitMs) {
   processFrameMetadata(waitMs);
   const uint32_t now = millis();
+
+  if (findWanted_.load()) {
+    if (phase_ == Phase::Find) return;
+    stopMonitoring();  // drops any observation in progress
+    obsRequested_.store(false);
+    obsActive_.store(false);
+    {
+      Lock l(mutex_);
+      summary_.monitoring = false;
+    }
+    phase_ = startMonitoring(findChannel_) ? Phase::Find : Phase::Idle;
+    return;
+  }
+  // Leaving the finder, including a start that only half succeeded.
+  if (phase_ == Phase::Find || (phase_ == Phase::Idle && monitoring_.load())) {
+    stopMonitoring();
+    phase_ = Phase::Idle;
+  }
 
   if (obsRequested_.exchange(false)) {
     phase_ = Phase::Survey;
@@ -224,8 +265,13 @@ void WiFiDetector::service(uint32_t waitMs) {
     {
       Lock l(mutex_);
       analyzer_.clearCameraBssids();
-      for (size_t i = 0; i < apCount_; ++i)
-        if (aps_[i].cameraLikeSsid) analyzer_.addCameraBssid(aps_[i].bssid);
+      watch_.beginCycle();
+      for (size_t i = 0; i < apCount_; ++i) {
+        const AccessPointInfo &ap = aps_[i];
+        if (ap.cameraLikeSsid) analyzer_.addCameraBssid(ap.bssid);
+        const uint32_t ev = analyzer_.cameraIdentity(ap.bssid, ap.ssid);
+        if (ev != 0) watch_.add(ap.bssid, ev, ap.ssid, ap.channel, ap.rssi, true);
+      }
       summary_.monitoring = true;
     }
     if (!startMonitoring(surveyChannel_)) {
@@ -288,6 +334,16 @@ size_t WiFiDetector::processFrameMetadata(uint32_t waitMs) {
   while (n < cfg::kWifiFrameQueueDepth && xQueueReceive(queue_, &m, wait) == pdTRUE) {
     wait = 0;
     ++n;
+    if (phase_ == Phase::Find) {
+      Lock l(mutex_);
+      if (findWanted_.load() && wifi::macEqual(m.addr2, findMac_)) finder_.add(m.rssi, m.tMs);
+      continue;
+    }
+    // Checked on every channel heard, so an idle camera is not missed.
+    if (phase_ != Phase::Idle) {
+      const uint32_t ev = analyzer_.cameraIdentity(m.addr2, nullptr);
+      if (ev != 0 || watch_.knows(m.addr2)) watch_.add(m.addr2, ev, nullptr, m.channel, m.rssi, false);
+    }
     if (phase_ == Phase::Survey) {
       if (m.channel < 15 && m.type == wifi::kTypeData) {
         surveyBytes_[m.channel] += m.len;
@@ -385,14 +441,7 @@ void WiFiDetector::mergeReports(const wifi::DeviceReport *reports, size_t n, uin
     if (reports[i].known) continue;
     WifiSuspect s;
     toSuspect(reports[i], channel, s);
-    // insert into the cycle's top list, sorted by score
-    size_t pos = cycleSuspectCount_;
-    while (pos > 0 && cycleSuspects_[pos - 1].score < s.score) --pos;
-    if (pos >= kMaxReportedSuspects) continue;
-    const size_t last = cycleSuspectCount_ < kMaxReportedSuspects ? cycleSuspectCount_ : kMaxReportedSuspects - 1;
-    for (size_t k = last; k > pos; --k) cycleSuspects_[k] = cycleSuspects_[k - 1];
-    cycleSuspects_[pos] = s;
-    if (cycleSuspectCount_ < kMaxReportedSuspects) ++cycleSuspectCount_;
+    wifi::upsertSuspect(cycleSuspects_, cycleSuspectCount_, kMaxReportedSuspects, s);
   }
 }
 
@@ -426,6 +475,7 @@ void WiFiDetector::finishFocus(uint32_t nowMs) {
 void WiFiDetector::finishObservation(uint32_t nowMs) {
   stopMonitoring();
   phase_ = Phase::Idle;
+  watch_.finish(cycleSuspects_, cycleSuspectCount_, kMaxReportedSuspects);
 
   const uint32_t cap = captured_.load() - cycleCapturedStart_;
   const uint32_t drop = dropped_.load() - cycleDroppedStart_;

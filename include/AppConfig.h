@@ -191,9 +191,9 @@ constexpr float kThermalAmbientDriftCPerMin = 1.0f; // faster = sensor body is b
 
 // ---- Wi-Fi observation -------------------------------------------------------
 constexpr uint8_t kWifiFirstChannel = 1;
-// Channels 1-11 are legal in every regulatory domain. Raise to 13 where
-// permitted (EU, India, most of Asia). Passive sniffing does not transmit.
-constexpr uint8_t kWifiLastChannel = 11;
+// Cameras can sit on channels 12-13 (EU, India, most of Asia), so listen there
+// too. Passive sniffing does not transmit.
+constexpr uint8_t kWifiLastChannel = 13;
 constexpr char kWifiCountryCode[] = "01";       // "01" = world-safe; AP country IE is honoured
 constexpr uint32_t kWifiSurveyDwellMs = 300;    // ~3 beacon intervals per channel
 constexpr uint8_t kWifiSurveyRounds = 2;
@@ -214,6 +214,31 @@ constexpr uint32_t kBurstGapMs = 15;                // gap that separates transm
 constexpr float kMinObservationSec = 8.0f;          // shorter = insufficient evidence
 constexpr int8_t kWeakRssiDbm = -85;                // below this many frames are missed
 constexpr uint8_t kPersistenceSessionsForStrong = 2; // "strong" needs repeated sessions
+// A camera maker's address or a camera hotspot name raises a warning on its own,
+// but only this close: weaker signals are usually a neighbour's device.
+constexpr int8_t kCameraNearbyRssiDbm = -70;
+// The limit applies to the average of several readings. A device already being
+// reported is kept until it falls to this, so the warning does not flicker.
+constexpr int8_t kCameraKeepRssiDbm = -75;
+constexpr uint8_t kCameraMinReadings = 2;
+// A camera mostly uploads. A station receiving more than this share back is
+// more likely a call or a browser, so traffic alone does not raise a warning.
+constexpr float kCameraMinUpstreamRatio = 0.75f;
+
+// ---- Signal finder (walking towards one transmitter) --------------------------
+constexpr int8_t kFinderFloorDbm = -90;       // shown as an empty bar
+constexpr int8_t kFinderCeilingDbm = -30;     // shown as a full bar
+// Warmer/colder compares a quick average with a slow one. Chosen with a walking
+// simulation; adjust after trials on real hardware.
+constexpr float kFinderFastSec = 1.0f;
+constexpr float kFinderSlowSec = 4.0f;
+constexpr float kFinderMaxWeight = 0.5f;      // one sparse reading never replaces the average
+constexpr float kFinderTrendOnDb = 1.5f;      // difference that starts warmer/colder
+constexpr float kFinderTrendOffDb = 0.7f;     // and the one that ends it
+constexpr uint8_t kFinderMinReadings = 4;
+constexpr uint32_t kFinderLostMs = 6000;      // nothing heard for this long
+constexpr uint8_t kFinderCloseLevel = 85;     // about -39 dBm: within reach
+constexpr uint32_t kFindTimeoutMs = 120000;   // then resume normal scanning
 constexpr uint32_t kSuspectMemoryMs = 15UL * 60UL * 1000UL;
 
 // ---- Detection engine ----------------------------------------------------------

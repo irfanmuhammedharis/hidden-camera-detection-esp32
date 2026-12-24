@@ -129,6 +129,183 @@ void test_ssid_hint() {
   TEST_ASSERT_FALSE(ssidLooksLikeCamera(nullptr));
 }
 
+void test_camera_names_that_warn_without_traffic() {
+  TEST_ASSERT_TRUE(ssidNamesCamera("IPC_3F21A"));
+  TEST_ASSERT_TRUE(ssidNamesCamera("Tapo_Cam_9B2C"));
+  TEST_ASSERT_TRUE(ssidNamesCamera("EZVIZ_C1234567"));
+  TEST_ASSERT_TRUE(ssidLooksLikeCamera("Reolink-AP"));
+  // generic words stay a hint; a brand's plug is not a camera
+  TEST_ASSERT_FALSE(ssidNamesCamera("Campus-Guest"));
+  TEST_ASSERT_FALSE(ssidNamesCamera("Tapo_Plug_1A2B"));
+  TEST_ASSERT_FALSE(ssidNamesCamera(nullptr));
+}
+
+static void makerMac(uint8_t out[6]) {
+  uint32_t prefix = 0;
+  for (size_t i = 0; i < oui::kOuiTableSize && prefix == 0; ++i)
+    if (oui::kVendors[oui::kOuiTable[i].vendor].category == oui::VendorCategory::CameraVendor)
+      prefix = oui::kOuiTable[i].prefix;
+  const uint8_t m[6] = {static_cast<uint8_t>(prefix >> 16), static_cast<uint8_t>(prefix >> 8),
+                        static_cast<uint8_t>(prefix), 1, 2, 3};
+  std::memcpy(out, m, 6);
+}
+
+void test_camera_identity_needs_an_unknown_device() {
+  uint8_t maker[6];
+  makerMac(maker);
+  TrafficAnalyzer a;
+  TEST_ASSERT_EQUAL_UINT32(evidence::kWifiCameraVendorOui, a.cameraIdentity(maker, nullptr));
+  TEST_ASSERT_EQUAL_UINT32(evidence::kWifiCameraLikeSsid, a.cameraIdentity(kRandom, "IPC_3F21A"));
+  TEST_ASSERT_EQUAL_UINT32(0, a.cameraIdentity(kPhone, "HomeNetwork"));
+  a.addKnownDevice(maker);
+  TEST_ASSERT_EQUAL_UINT32(0, a.cameraIdentity(maker, "IPC_3F21A"));
+}
+
+void test_ordinary_names_are_not_cameras() {
+  const char *ordinary[] = {"AirportWiFiCampus", "Limousine_Guest", "PHILIPC_5G", "Hannke-WLAN",
+                            "Priyi Home",        "HDWiFi-Family",   "MVR_Office", "MV1234",
+                            "HSC_Library"};
+  for (const char *n : ordinary) TEST_ASSERT_FALSE_MESSAGE(ssidNamesCamera(n), n);
+  const char *cameras[] = {"IPC365_88A1", "IPCAM_TEST", "HDWiFiCam_0012", "MV12345678", "HSC_12345678", "My-IMOU"};
+  for (const char *n : cameras) TEST_ASSERT_TRUE_MESSAGE(ssidNamesCamera(n), n);
+}
+
+static size_t watchOnce(CameraWatch &w, const uint8_t *mac, int8_t a, int8_t b, WifiSuspect *out) {
+  size_t n = 0;
+  w.beginCycle();
+  w.add(mac, evidence::kWifiCameraLikeSsid, "IPCAM_TEST", 6, a, true);
+  w.add(mac, 0, nullptr, 6, b, false);
+  w.finish(out, n, 4);
+  return n;
+}
+
+void test_camera_distance_is_judged_on_the_average() {
+  CameraWatch w;
+  WifiSuspect out[4];
+  // one strong packet from next door is not enough
+  TEST_ASSERT_EQUAL_UINT32(0, watchOnce(w, kRandom, -68, -84, out));
+  TEST_ASSERT_EQUAL_UINT32(1, watchOnce(w, kRandom, -68, -70, out));
+  TEST_ASSERT_EQUAL_STRING("IPCAM_TEST", out[0].name);
+  // once reported it is held a little further out, then dropped, and re-entry
+  // needs the stricter limit again
+  TEST_ASSERT_EQUAL_UINT32(1, watchOnce(w, kRandom, -73, -74, out));
+  TEST_ASSERT_EQUAL_UINT32(0, watchOnce(w, kRandom, -78, -78, out));
+  TEST_ASSERT_EQUAL_UINT32(0, watchOnce(w, kRandom, -73, -74, out));
+}
+
+void test_fainter_copies_on_other_channels_do_not_move_the_camera() {
+  CameraWatch w;
+  WifiSuspect out[4];
+  size_t n = 0;
+  w.add(kRandom, evidence::kWifiCameraLikeSsid, "IPCAM_TEST", 6, -45, true);
+  w.add(kRandom, 0, nullptr, 6, -47, false);
+  for (int i = 0; i < 5; ++i) w.add(kRandom, 0, nullptr, 8, -68, false);
+  w.finish(out, n, 4);
+  TEST_ASSERT_EQUAL_UINT8(6, out[0].channel);
+  TEST_ASSERT_EQUAL_INT8(-46, out[0].rssi);
+  // a station has no advertised channel: the loudest one wins
+  n = 0;
+  w.beginCycle();
+  for (int i = 0; i < 3; ++i) w.add(kCam, evidence::kWifiCameraVendorOui, nullptr, 8, -66, false);
+  for (int i = 0; i < 2; ++i) w.add(kCam, evidence::kWifiCameraVendorOui, nullptr, 11, -50, false);
+  w.finish(out, n, 4);
+  TEST_ASSERT_EQUAL_UINT8(11, out[0].channel);
+}
+
+void test_screen_shows_the_named_camera_first() {
+  WifiSummary s;
+  TEST_ASSERT_NULL(featuredSuspect(s));
+  s.reportedSuspects = 2;
+  s.suspects[0].score = 90;
+  s.suspects[1].score = 50;
+  s.suspects[1].evidence = evidence::kWifiCameraVendorOui;
+  s.suspects[1].vendor = "Hangzhou Hikvision D";
+  TEST_ASSERT_TRUE(featuredSuspect(s) == &s.suspects[1]);
+  char label[22];
+  deviceLabel(s.suspects[1], label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("Hikvision camera", label);
+  deviceLabel(s.suspects[0], label, sizeof(label));
+  TEST_ASSERT_EQUAL_STRING("", label);
+}
+
+// A call sends and receives; a private-address device is a phone or laptop.
+void test_calls_and_phones_do_not_warn_on_traffic_alone() {
+  TrafficAnalyzer a;
+  a.beginSession(6, 0);
+  for (uint32_t t = 0; t < 20000; t += 40) {
+    for (int i = 0; i < 4; ++i) a.onFrame(upstream(kPhone, 1200, t + i));
+    for (int i = 0; i < 4; ++i) a.onFrame(downstream(kPhone, 1200, t + i + 10));
+    for (int i = 0; i < 5; ++i) a.onFrame(upstream(kRandom, 1400, t + i + 20));
+  }
+  const size_t n = a.finishSession(20000, gReports, kMaxDevices);
+  TEST_ASSERT_TRUE(findReport(gReports, n, kPhone).cls.score < cfg::kBandSuspicious);
+  TEST_ASSERT_TRUE(findReport(gReports, n, kRandom).cls.score < cfg::kBandSuspicious);
+}
+
+void test_signal_finder_guides_a_slow_walk() {
+  SignalFinder f;
+  uint32_t t = 0;
+  for (; t < 3000; t += 100) f.add(-60, t);
+  for (int i = 0; i < 100; ++i, t += 100) {  // +1 dB a second for 10 s
+    f.add(static_cast<int8_t>(-60 + i / 10), t);
+    if (i >= 50) TEST_ASSERT_TRUE(f.read(t).trend == Trend::Warmer);  // and stays so after 5 s
+  }
+}
+
+void test_suspect_list_merges_sorts_and_stays_bounded() {
+  WifiSuspect list[2];
+  size_t n = 0;
+  WifiSuspect named;
+  named.mac[5] = 1;
+  named.score = 50;
+  named.evidence = evidence::kWifiCameraLikeSsid;
+  upsertSuspect(list, n, 2, named);
+
+  WifiSuspect streaming = named;
+  streaming.score = 80;
+  streaming.bytesPerSec = 1000;
+  streaming.evidence = evidence::kWifiSustainedData;
+  upsertSuspect(list, n, 2, streaming);
+  upsertSuspect(list, n, 2, named);  // heard again: neither repeated nor downgraded
+  TEST_ASSERT_EQUAL_UINT32(1, n);
+  TEST_ASSERT_EQUAL_UINT8(80, list[0].score);
+  TEST_ASSERT_EQUAL_FLOAT(1000, list[0].bytesPerSec);
+  TEST_ASSERT_EQUAL_UINT32(evidence::kWifiCameraLikeSsid | evidence::kWifiSustainedData, list[0].evidence);
+
+  WifiSuspect other = named;
+  other.mac[5] = 2;
+  upsertSuspect(list, n, 2, other);
+  other.mac[5] = 3;
+  other.score = 90;
+  upsertSuspect(list, n, 2, other);
+  TEST_ASSERT_EQUAL_UINT32(2, n);
+  TEST_ASSERT_EQUAL_UINT8(3, list[0].mac[5]);
+  TEST_ASSERT_EQUAL_UINT8(1, list[1].mac[5]);
+}
+
+void test_signal_finder_says_warmer_colder_and_lost() {
+  SignalFinder f;
+  TEST_ASSERT_FALSE(f.read(0).heard);
+  uint32_t t = 0;
+  for (; t < 2000; t += 100) f.add(-70, t);
+  TEST_ASSERT_TRUE(f.read(t).heard);
+  TEST_ASSERT_EQUAL_UINT8(33, f.read(t).level);
+  TEST_ASSERT_TRUE(f.read(t).trend == Trend::Same);
+  for (; t < 4000; t += 100) f.add(-50, t);
+  TEST_ASSERT_TRUE(f.read(t).trend == Trend::Warmer);
+  const uint8_t best = f.read(t).peak;
+  for (; t < 6500; t += 100) f.add(-75, t);
+  TEST_ASSERT_TRUE(f.read(t).trend == Trend::Colder);
+  TEST_ASSERT_TRUE(f.read(t).peak >= best);
+  TEST_ASSERT_TRUE(f.read(t).level < best);
+  TEST_ASSERT_TRUE(f.read(t - 200).heard);  // reading slightly behind the last frame
+  TEST_ASSERT_FALSE(f.read(t + cfg::kFinderLostMs + 200).heard);
+  f.add(-40, t + 10000);  // heard again: starts afresh, no false "warmer"
+  TEST_ASSERT_TRUE(f.read(t + 10000).trend == Trend::Same);
+  f.reset();
+  TEST_ASSERT_EQUAL_UINT8(0, f.read(t + 10000).peak);
+}
+
 // ---- statistics ---------------------------------------------------------------------
 void test_rate_continuity_and_direction_statistics() {
   TrafficAnalyzer a;
@@ -316,6 +493,16 @@ int main() {
   RUN_TEST(test_parse_beacon_and_reject_control_and_short);
   RUN_TEST(test_mac_helpers_and_vendor_lookup);
   RUN_TEST(test_ssid_hint);
+  RUN_TEST(test_camera_names_that_warn_without_traffic);
+  RUN_TEST(test_camera_identity_needs_an_unknown_device);
+  RUN_TEST(test_ordinary_names_are_not_cameras);
+  RUN_TEST(test_camera_distance_is_judged_on_the_average);
+  RUN_TEST(test_fainter_copies_on_other_channels_do_not_move_the_camera);
+  RUN_TEST(test_screen_shows_the_named_camera_first);
+  RUN_TEST(test_calls_and_phones_do_not_warn_on_traffic_alone);
+  RUN_TEST(test_signal_finder_guides_a_slow_walk);
+  RUN_TEST(test_suspect_list_merges_sorts_and_stays_bounded);
+  RUN_TEST(test_signal_finder_says_warmer_colder_and_lost);
   RUN_TEST(test_rate_continuity_and_direction_statistics);
   RUN_TEST(test_retries_and_null_frames_not_counted_as_payload);
   RUN_TEST(test_camera_like_stream_needs_two_sessions_for_strong);

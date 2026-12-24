@@ -10,6 +10,7 @@
 // State machine (single 2.4 GHz radio):
 //   INITIALIZE -> SENSOR_SCAN -> WIFI_OBSERVATION -> LOCAL_ANALYSIS
 //              -> CONNECT_CLOUD -> UPLOAD_RESULTS -> RESUME_SCAN -> SENSOR_SCAN ...
+// The find screen interrupts any state with FIND_SIGNAL, then RESUME_SCAN.
 // IR and thermal sampling continue in every state.
 #pragma once
 
@@ -36,6 +37,7 @@ enum class SystemState : uint8_t {
   ConnectCloud,
   UploadResults,
   ResumeScan,
+  FindSignal,
 };
 const char *stateName(SystemState s);
 
@@ -97,6 +99,7 @@ class SystemManager {
   std::atomic<uint32_t> buzzerUntilMs_{0};
   std::atomic<uint8_t> state_{static_cast<uint8_t>(SystemState::Initialize)};
   std::atomic<bool> nextScreenRequested_{false};
+  std::atomic<bool> findRequested_{false};  // the find screen is showing
 
   TaskHandle_t sensorTaskHandle_ = nullptr;
   TaskHandle_t wifiTaskHandle_ = nullptr;
@@ -114,4 +117,5 @@ class SystemManager {
   bool ntpConfigured_ = false;
   bool forceObservation_ = false;
   uint32_t cycles_ = 0;
+  bool findStarted_ = false;
 };

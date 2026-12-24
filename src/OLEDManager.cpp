@@ -118,6 +118,33 @@ void bar(int x, int y, int w, int h, uint32_t value, bool mark = false) {
   }
 }
 
+// The line that tells the customer what the button does, white on black.
+void prompt(const char *s) {
+  u8g2.setFont(kTextFont);
+  u8g2.drawBox(0, 55, 128, 9);
+  u8g2.setDrawColor(0);
+  centred(63, s);
+  u8g2.setDrawColor(1);
+}
+
+// ---- Wi-Fi wording -------------------------------------------------------------
+
+bool isCamera(const UiSnapshot &s) { return s.hasTarget && wifi::namesCamera(s.target.evidence); }
+
+// What was found, in at most 21 characters.
+void whatWasFound(const UiSnapshot &s, char *out, size_t len) {
+  if (!isCamera(s)) {
+    std::snprintf(out, len, "A device is sending");
+    return;
+  }
+  wifi::deviceLabel(s.target, out, len);
+  if (out[0] == '\0') std::snprintf(out, len, "A camera device");
+}
+
+const char *howStrong(int8_t rssi) {
+  return rssi >= -50 ? "Signal: strong" : rssi >= -65 ? "Signal: medium" : "Signal: weak";
+}
+
 // ---- Pages ---------------------------------------------------------------------
 
 void drawStartup(const UiSnapshot &s) {
@@ -152,8 +179,15 @@ void drawHome(const UiSnapshot &s) {
       hint = "Look with a torch";
     }
   } else if (d.wirelessBand >= SuspicionBand::Suspicious) {
-    headline(warningIcon, "CHECK", "WI-FI");
-    hint = "Check your router";
+    // Says what was found, so it takes the place of the signal bar.
+    const bool camera = isCamera(s);
+    headline(warningIcon, camera ? "CAMERA" : "CHECK", camera ? "SIGNAL" : "WI-FI");
+    char who[22];
+    whatWasFound(s, who, sizeof(who));
+    centred(44, who);
+    centred(53, camera ? howStrong(s.target.rssi) : "Camera or video call");
+    prompt(s.canFind ? "Press to find it" : "Search the room");
+    return;
   } else if (fault) {
     headline(crossIcon, "NOT", "WORKING");
     hint = "Restart device";
@@ -165,7 +199,12 @@ void drawHome(const UiSnapshot &s) {
     hint = "Move closer";
   } else {
     headline(tickIcon, "NOTHING", "FOUND");
-    hint = "Move slowly around";
+    // Takes turns with the walking advice, so the Wi-Fi check is visible too.
+    hint = (s.uptimeSec / 3) % 2 == 0                       ? "Move slowly around"
+           : s.wifiFailed                                   ? "Wi-Fi not working"
+           : !s.wifiChecked                                 ? "Wi-Fi: checking..."
+           : d.wirelessBand == SuspicionBand::Weak          ? "Wi-Fi: not sure"
+                                                            : "Wi-Fi: none found";
   }
 
   // Live signal bar, only while the sensors can be trusted.
@@ -187,20 +226,27 @@ void drawHelp() {
   u8g2.setDrawColor(1);
   u8g2.setFont(kTextFont);
   text(0, 24, "1. Move slowly");
-  text(0, 34, "2. Point at objects");
-  text(0, 44, "3. Warning? Look");
-  text(0, 53, "   with a torch");
+  text(0, 34, "2. Warning? Look");
+  text(0, 43, "   with a torch");
+  text(0, 53, "3. Wi-Fi? Press, walk");
   text(0, 63, "Hold button: set up");
 }
 
 void drawAlert(const UiSnapshot &s, uint8_t irChannel) {
   const DetectionEvent &e = s.lastAlert;
-  const bool wifiOnly = e.type == EventType::WifiActivityAnomaly;
-  headline(warningIcon, "CHECK", wifiOnly ? "WI-FI" : "HERE!");
-
   char buf[24];
-  const char *action = wifiOnly ? "Check your router" : "Look with a torch";
-  if (!wifiOnly && s.ir.channelCount > 1 && e.irScore >= e.thermalScore) {
+  if (e.type == EventType::WifiActivityAnomaly) {
+    const bool camera = isCamera(s);
+    headline(warningIcon, camera ? "CAMERA" : "CHECK", camera ? "SIGNAL" : "WI-FI");
+    whatWasFound(s, buf, sizeof(buf));
+    centred(44, buf);
+    centred(53, camera ? "May not be a camera" : "Camera or video call");
+    prompt(s.canFind ? "Press to find it" : "Search the room");
+    return;
+  }
+  headline(warningIcon, "CHECK", "HERE!");
+  const char *action = "Look with a torch";
+  if (s.ir.channelCount > 1 && e.irScore >= e.thermalScore) {
     std::snprintf(buf, sizeof(buf), "Near sensor %u", irChannel + 1u);
     action = buf;
   }
@@ -208,6 +254,43 @@ void drawAlert(const UiSnapshot &s, uint8_t irChannel) {
   centred(50, action);
   u8g2.setFont(kTextFont);
   centred(63, "May not be a camera");
+}
+
+// Walking towards the transmitter: one instruction and a strength bar.
+void drawFind(const UiSnapshot &s) {
+  u8g2.drawBox(0, 0, 128, 13);
+  u8g2.setDrawColor(0);
+  char label[22] = "";
+  if (s.hasTarget) wifi::deviceLabel(s.target, label, sizeof(label));
+  // Never cut a name short: "FIND:" is dropped first, then the letters shrink.
+  char title[28] = "FIND SIGNAL";
+  const size_t n = std::strlen(label);
+  if (n > 0) std::snprintf(title, sizeof(title), n <= 12 ? "FIND: %s" : "%s", label);
+  u8g2.setFont(std::strlen(title) <= 18 ? kHintFont : kTextFont);
+  centred(11, title);
+  u8g2.setDrawColor(1);
+
+  const wifi::FinderReading &f = s.find;
+  const char *word = "LISTENING";
+  if (f.heard) {
+    word = f.level >= cfg::kFinderCloseLevel   ? "VERY CLOSE"
+           : f.trend == wifi::Trend::Warmer ? "WARMER"
+           : f.trend == wifi::Trend::Colder ? "COLDER"
+                                            : "KEEP GOING";
+  }
+  u8g2.setFont(kBigFont);
+  centred(31, word);
+
+  bar(0, 37, 128, 10, f.level);
+  if (f.peak > 0) u8g2.drawVLine(1 + 125 * f.peak / 100, 35, 14);  // best so far
+
+  // A reflection seen on the way matters more than the walking advice.
+  if (s.detection.physicalBand >= SuspicionBand::Suspicious) {
+    u8g2.setFont(kHintFont);
+    centred(63, "CHECK HERE!");
+  } else {
+    prompt("Walk. Press to stop");
+  }
 }
 
 }  // namespace
@@ -237,14 +320,11 @@ bool OLEDManager::probe() {
   return ack;
 }
 
-void OLEDManager::nextScreen() {
-  requested_ = screen_ == Screen::Dashboard ? Screen::Help : Screen::Dashboard;
-}
-
 void OLEDManager::selectScreen(const UiSnapshot &s, uint32_t nowMs) {
   const Screen before = screen_;
   // New alert: switch to the alert screen for kAlertScreenHoldMs.
-  if (s.alertActive && s.lastAlert.seq != lastAlertSeq_) {
+  // A search in progress is not interrupted; its screen shows reflections itself.
+  if (s.alertActive && s.lastAlert.seq != lastAlertSeq_ && screen_ != Screen::Find) {
     lastAlertSeq_ = s.lastAlert.seq;
     alertIrChannel_ = s.ir.channel;  // remember which module saw it
     screen_ = Screen::Alert;
@@ -252,10 +332,18 @@ void OLEDManager::selectScreen(const UiSnapshot &s, uint32_t nowMs) {
     force_ = true;
   }
   if (screen_ == Screen::Alert && nowMs - alertShownMs_ > cfg::kAlertScreenHoldMs) screen_ = Screen::Dashboard;
-  if (requested_ != Screen::Count) {
-    screen_ = requested_;
-    requested_ = Screen::Count;
+  // Button: home -> find (only with a Wi-Fi warning) -> help -> home.
+  if (nextPressed_) {
+    nextPressed_ = false;
+    const bool wifiAlert = screen_ == Screen::Alert && s.lastAlert.type == EventType::WifiActivityAnomaly;
+    if (s.canFind && (screen_ == Screen::Dashboard || wifiAlert)) {
+      screen_ = Screen::Find;
+      findStartMs_ = nowMs;
+    } else {
+      screen_ = screen_ == Screen::Dashboard || screen_ == Screen::Find ? Screen::Help : Screen::Dashboard;
+    }
   }
+  if (screen_ == Screen::Find && nowMs - findStartMs_ > cfg::kFindTimeoutMs) screen_ = Screen::Dashboard;
   if (s.booting) screen_ = Screen::Startup;
   else if (screen_ == Screen::Startup) screen_ = Screen::Dashboard;
   if (screen_ != before) force_ = true;
@@ -269,6 +357,7 @@ void OLEDManager::draw(const UiSnapshot &s) {
     case Screen::Startup: drawStartup(s); break;
     case Screen::Help: drawHelp(); break;
     case Screen::Alert: drawAlert(s, alertIrChannel_); break;
+    case Screen::Find: drawFind(s); break;
     default: drawHome(s); break;
   }
 }

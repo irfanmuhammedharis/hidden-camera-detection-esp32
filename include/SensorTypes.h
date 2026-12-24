@@ -125,6 +125,7 @@ struct WifiSuspect {
   float continuity = 0;           // 0..1
   float upstreamRatio = 0;        // 0..1
   const char *vendor = nullptr;   // OUI hint (static string) or nullptr
+  char name[22] = {0};            // network name, for the screen only (never uploaded)
 };
 
 constexpr size_t kMaxReportedSuspects = 4;

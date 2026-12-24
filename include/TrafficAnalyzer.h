@@ -62,7 +62,78 @@ bool parseMac(const char *text, uint8_t out[6]);  // "AA:BB:CC:DD:EE:FF"
 void formatMac(const uint8_t *mac, char *out, size_t outLen);
 uint32_t ouiOf(const uint8_t *mac);
 const oui::VendorInfo *lookupVendor(const uint8_t *mac);  // nullptr if randomized / unknown
-bool ssidLooksLikeCamera(const char *ssid);
+bool ssidNamesCamera(const char *ssid);      // brand or camera-only name: enough to warn on its own
+bool ssidLooksLikeCamera(const char *ssid);  // the above, or a generic hint such as "cam"
+// Adds s to a list kept sorted by score. A device already listed is merged, not repeated.
+void upsertSuspect(WifiSuspect *list, size_t &count, size_t maxCount, const WifiSuspect &s);
+
+// ---- Signal finder ----------------------------------------------------------------
+// Warmer/colder guidance from the signal strength of one transmitter. Idea
+// adapted from github.com/NifftySwiggle/ESP32-RF-Sweeper-Camera-Detector.
+enum class Trend : uint8_t { Same = 0, Warmer, Colder };
+
+struct FinderReading {
+  bool heard = false;  // false: nothing received recently, the rest is meaningless
+  uint8_t level = 0;   // 0-100
+  uint8_t peak = 0;    // highest level since the search started
+  Trend trend = Trend::Same;
+};
+
+class SignalFinder {
+ public:
+  void reset() { *this = SignalFinder(); }
+  void add(int8_t rssi, uint32_t tMs);
+  FinderReading read(uint32_t nowMs) const;
+
+ private:
+  bool started_ = false;
+  float fast_ = 0;
+  float slow_ = 0;
+  uint8_t readings_ = 0;
+  uint32_t lastMs_ = 0;
+  uint8_t peak_ = 0;
+  Trend trend_ = Trend::Same;
+};
+
+// ---- What the screen says about a suspect ------------------------------------------
+// The device gave itself away by name or maker, not only by how much it sends.
+inline bool namesCamera(uint32_t ev) { return ev & (evidence::kWifiCameraVendorOui | evidence::kWifiCameraLikeSsid); }
+// The suspect to show and search for: a named camera before a merely busy device.
+const WifiSuspect *featuredSuspect(const WifiSummary &w);  // nullptr if there is none
+const char *brandName(const char *vendor);                 // short camera brand, or nullptr
+// Network name, else "<Brand> camera", else an empty string.
+void deviceLabel(const WifiSuspect &s, char *out, size_t outLen);
+
+// ---- Cameras that identify themselves ----------------------------------------------
+// Collects the readings of one scan cycle and reports the devices that are close
+// on average, so that a single strong packet from next door is not enough.
+constexpr size_t kMaxCameraWatch = 12;
+class CameraWatch {
+ public:
+  void beginCycle();  // drops the readings, remembers who was reported
+  bool knows(const uint8_t mac[6]) const;
+  // advertised: channel comes from the access-point scan and is authoritative.
+  void add(const uint8_t mac[6], uint32_t ev, const char *name, uint8_t channel, int8_t rssi, bool advertised);
+  void finish(WifiSuspect *list, size_t &count, size_t maxCount);
+
+ private:
+  struct Entry {
+    bool used;
+    uint8_t mac[6];
+    uint32_t evidence;
+    char name[sizeof(WifiSuspect::name)];
+    uint8_t fixedChannel;  // 0 = not known from a scan
+    int8_t peak;
+    int32_t sum[15];
+    uint8_t readings[15];
+  };
+  Entry *find(const uint8_t mac[6]);
+  bool wasReported(const uint8_t mac[6]) const;
+
+  Entry entries_[kMaxCameraWatch] = {};
+  uint8_t reported_[kMaxCameraWatch][6] = {};
+  size_t reportedCount_ = 0;
+};
 
 // ---- Classifier ------------------------------------------------------------------
 struct ClassifierConfig {
@@ -177,6 +248,10 @@ class TrafficAnalyzer {
 
   // Starts a new observation session on one channel; clears the device table.
   void beginSession(uint8_t channel, uint32_t nowMs);
+  // Who the device says it is, independent of how much it sends. Returns the
+  // matching evidence bits, or 0 if it is not a camera or is a known device.
+  // ssid is the network name for an access point, otherwise nullptr.
+  uint32_t cameraIdentity(const uint8_t mac[6], const char *ssid) const;
   void onFrame(const FrameMeta &m);
   void tick(uint32_t nowMs);  // advances 1 s bins
 

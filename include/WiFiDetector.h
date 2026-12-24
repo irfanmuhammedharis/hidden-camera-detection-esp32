@@ -63,6 +63,13 @@ class WiFiDetector {
   bool observationActive() const { return obsActive_.load(); }
   void abortObservation();
 
+  // Signal finder (control task). Listens on one channel for one transmitter
+  // until stopFind(); the station must not be connected.
+  void startFind(const uint8_t mac[6], uint8_t channel);
+  void stopFind();
+  bool monitoring() const { return monitoring_.load(); }  // the radio is still sniffing
+  wifi::FinderReading findReading() const;
+
   // Analysis task entry point; returns quickly (waits <= waitMs for frames).
   void service(uint32_t waitMs);
   size_t processFrameMetadata(uint32_t waitMs);
@@ -77,7 +84,7 @@ class WiFiDetector {
   UBaseType_t queueHighWater() const { return queueHighWater_; }
 
  private:
-  enum class Phase : uint8_t { Idle, Survey, Focus };
+  enum class Phase : uint8_t { Idle, Survey, Focus, Find };
 
   static void promiscuousCallback(void *buf, wifi_promiscuous_pkt_type_t type);
   void planFocusChannels();
@@ -98,7 +105,8 @@ class WiFiDetector {
   mutable SemaphoreHandle_t mutex_ = nullptr;
   wifi::TrafficAnalyzer analyzer_;
   uint32_t salt_ = 0;
-  bool monitoring_ = false;
+  std::atomic<bool> monitoring_{false};
+  wifi::CameraWatch watch_;  // analysis task
   UBaseType_t queueHighWater_ = 0;
 
   // AP table (mutex)
@@ -130,6 +138,12 @@ class WiFiDetector {
   WifiSuspect cycleSuspects_[kMaxReportedSuspects];
   size_t cycleSuspectCount_ = 0;
   bool featureHeaderPrinted_ = false;
+
+  // Signal finder: target set by the control task before findWanted_
+  std::atomic<bool> findWanted_{false};
+  uint8_t findMac_[6] = {0};
+  uint8_t findChannel_ = 1;
+  wifi::SignalFinder finder_;  // mutex
 
   // Published summaries (mutex)
   WifiSummary summary_;

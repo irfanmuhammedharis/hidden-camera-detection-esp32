@@ -6,14 +6,15 @@ hidden-camera inspection** from three independent sources:
 * **IR**: short peaks seen by bare IR receiver LEDs during a close sweep;
 * **Thermal**: localized heating measured with an MLX90614ESF;
 * **Wi-Fi**: passive 802.11 header metadata showing devices with sustained,
-  video-like upload patterns.
+  video-like upload patterns, and nearby devices whose maker or hotspot name
+  belongs to a camera.
 
 Results appear on a 128×64 OLED and on the serial console, and are synced to
 Firebase Realtime Database for a mobile app. Every score is an **engineering
 heuristic**, not a probability. The strongest possible wireless result reads
 *"Sustained wireless activity — source unverified"*.
 
-> Status: compiles, and 43/43 host unit tests pass. **Not yet flashed or
+> Status: compiles, and 54/54 host unit tests pass. **Not yet flashed or
 > validated on hardware** (no board was attached). See `docs/validation.md`.
 
 ## What it can and cannot do
@@ -23,8 +24,8 @@ heuristic**, not a probability. The strongest possible wireless result reads
 | Flag short, repeatable IR peaks at close range with bare receiver LEDs | Find lenses across a room with a TCRT5000/FC-51 (see `docs/hardware.md` §3.1) |
 | Reject mirrors and glossy panels (long plateaus) and saturated readings | Use a PIR or a 38 kHz IR receiver to find lenses |
 | Detect warm objects that fill the MLX90614's field of view (≤ 2 cm for 90° parts) | Tell camera electronics from any other warm object |
-| Rank 2.4 GHz transmitters by sustained, continuous, upstream, periodic traffic | See 5 GHz, Ethernet, SD-card-only or idle cameras; read encrypted payloads |
-| Use camera-vendor OUIs and camera-like SSIDs as *supporting* hints | Identify a camera from its MAC address |
+| Rank 2.4 GHz transmitters by sustained, continuous, upstream, periodic traffic | See 5 GHz, Ethernet or SD-card-only cameras; read encrypted payloads |
+| Warn about a nearby camera-maker address or camera hotspot name, even when it sends little | Prove it is a camera, or recognise an unbranded idle camera |
 | Queue events offline and upload them securely, without duplicates | Monitor all channels and stay online at the same time (single radio) |
 
 ## Quick start
@@ -87,7 +88,7 @@ State machine (single radio):
 
 ```text
 INITIALIZE ──► SENSOR_SCAN ──► WIFI_OBSERVATION ──► LOCAL_ANALYSIS ──► CONNECT_CLOUD
- (calibrate)   15 s, passive    survey 1..11 ×2,     summary, events     Wi-Fi + NTP
+ (calibrate)   15 s, passive    survey 1..13 ×2,     summary, events     Wi-Fi + NTP
                AP scan          then 2-3 channels                         │   (skipped when
      ▲                          × 20 s focus                              │    offline/backoff)
      └───────────────── RESUME_SCAN ◄──── UPLOAD_RESULTS ◄────────────────┘
@@ -112,9 +113,24 @@ watches all four tasks.
   upstream ratio, frame-size stats, burst periodicity, RSSI, retry fraction.
   Weighted score (volume 0.30, continuity 0.25, direction 0.20, size 0.10,
   periodicity 0.10, stability 0.05), gated by a minimum video bitrate,
-  penalised above bulk-transfer rates. Capped at 24 for < 8 s observation, at
-  49 if not continuous or a router without a camera-like SSID, and at 74 until
-  seen in ≥ 2 sessions.
+  penalised above bulk-transfer rates. Capped at 24 for < 8 s observation; at
+  49 if not continuous, if a client gets back more than a quarter of the bytes
+  (a call or browsing), for a router or a random (private) MAC without a
+  camera-like SSID; and at 74 until seen in ≥ 2 sessions.
+* Camera identity: a camera-maker OUI or a camera hotspot name scores 50
+  (suspicious) without any traffic, unless the MAC is in your known-device
+  list. It needs at least two readings on one channel averaging −70 dBm or
+  stronger in a scan cycle, and clears when the average drops below −75 dBm.
+  Names must match as whole words. The screen then reads *CAMERA SIGNAL* with
+  the network name or maker.
+* Signal finder: while a Wi-Fi warning shows, press the button to follow one
+  suspect (a named camera before a merely busy device) by signal strength:
+  *WARMER* / *COLDER* / *VERY CLOSE*. Walk slowly; it needs a few seconds to
+  react, and a device that sends rarely gives little guidance. Scanning and
+  cloud sync pause; press again, or wait 2 minutes, to resume.
+
+The signal finder and part of the camera vendor list are adapted from
+[ESP32-RF-Sweeper-Camera-Detector](https://github.com/NifftySwiggle/ESP32-RF-Sweeper-Camera-Detector).
 * `DetectionEngine`: physical = noisy-OR(0.85·IR, 0.60·thermal), so heat alone
   can never reach "strong". Wireless is kept separate unless an association is
   confirmed. Events use threshold 50, hysteresis 10, a 2 min cooldown, and
@@ -140,14 +156,14 @@ tools/                       OUI table generator, feature-log evaluator
 docs/                        hardware, calibration, firebase-schema, validation, troubleshooting
 ```
 
-## Build results (2026-10-22, real builds)
+## Build results (2026-12-24, real builds)
 
 | Target | Result |
 |---|---|
-| `esp32dev` | success, 0 warnings in project code; RAM 80,796 B (24.7 %); flash 1,057,805 B (53.8 % of the 1.9 MB app partition) |
-| `hwtest_i2c`, `hwtest_oled`, `hwtest_mlx`, `hwtest_ir`, `hwtest_wifi` | success |
-| IR modulated / digital-only / passive + SH1106 + shared-bus variants | success |
-| `pio test -e native` | 43 / 43 passed |
+| `esp32dev` | success, 0 warnings in project code; RAM 83,572 B (25.5 %); flash 1,070,273 B (54.4 % of the 1.9 MB app partition) |
+| `hwtest_i2c`, `hwtest_oled`, `hwtest_mlx`, `hwtest_ir`, `hwtest_label`, `hwtest_wifi` | success |
+| IR modulated / digital-only (one sensor) / passive + SH1106 + shared-bus variants | success |
+| `pio test -e native` | 54 / 54 passed |
 
 Upload (`pio run -t upload`) and the serial monitor (`pio device monitor`,
 115200 baud, exception decoder) are configured but **untested**: no board was
@@ -161,9 +177,13 @@ measured on hardware.
   only at about 2 cm. Both need close, manual sweeps.
 * 2.4 GHz only; one channel at a time; ~60 s observation per 2-minute cycle;
   frames can be missed under load (reported as `frames_dropped`).
-* Phones on video calls, laptops, smart TVs and IoT hubs can look camera-like.
-  Persistence, the bitrate band and the direction checks reduce but do not
-  remove this.
+* Devices that mostly upload (photo backup, a one-way video stream, IoT hubs)
+  can look camera-like. Persistence, the bitrate band and the direction checks
+  reduce but do not remove this.
+* A camera using a random MAC and an ordinary network name does not raise a
+  warning from its traffic. Very quiet or motion-triggered cameras with no
+  camera maker or name also stay below the warning level.
+* A neighbour's camera that averages close to −70 dBm can still be reported.
 * Event timestamps from a boot that never reached NTP stay `null`.
 * Thresholds are initial values that have not been calibrated on real devices.
 * The physical/wireless association must be confirmed by a user test.

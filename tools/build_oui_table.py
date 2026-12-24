@@ -38,12 +38,33 @@ VENDOR_RULES = [
     (1, r"\bamcrest"),
     (1, r"hanwha (techwin|vision)"),
     (1, r"immedia semiconductor"),  # Blink cameras
+    (1, r"avigilon"),
+    (1, r"mobotix"),
+    (1, r"geovision"),
+    (1, r"\bpelco\b"),
+    (1, r"march networks corp"),
+    (1, r"arecont"),
+    (1, r"\bsunell"),
+    (1, r"bosch security"),
+    (1, r"honeywell video"),
+    (1, r"^lt security"),
+    (1, r"\bflir "),
     (2, r"espressif"),
     (2, r"beken"),
     (2, r"altobeam"),
     (2, r"bouffalo"),
     (2, r"winner ?micro"),
 ]
+
+# Single blocks registered to a parent or former company that are used by video
+# equipment (list from github.com/NifftySwiggle/ESP32-RF-Sweeper-Camera-Detector).
+CAMERA_PREFIXES = {
+    "001885": "Avigilon",
+    "001F92": "Avigilon",
+    "00047D": "Pelco",
+    "00075F": "Bosch Security Systems",
+    "000918": "Hanwha Techwin",
+}
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "include" / "OuiTable.h"
 
@@ -64,6 +85,7 @@ def main(argv):
         prefix = row["Assignment"].strip().upper()
         if not re.fullmatch(r"[0-9A-F]{6}", prefix):
             continue
+        name = CAMERA_PREFIXES.get(prefix, name)
         for cat, rx in VENDOR_RULES:
             if re.search(rx, name, re.IGNORECASE):
                 entries[int(prefix, 16)] = (cat, rx, name)
